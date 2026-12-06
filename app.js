@@ -295,7 +295,8 @@ function fail(e) {
   if (e) console.error(e);
 }
 function openLink(it, cls = "") {
-  const href = S.demo ? "#" : it.webUrl;
+  // ?web=1 → SharePoint otvorí dokument v prehliadači (Word/Excel/PowerPoint pre web, prehliadač PDF) namiesto stiahnutia
+  const u = it.webUrl || "", href = S.demo ? "#" : it.folder || !u ? u : /[?&]web=1/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "web=1";
   return `<a class="${cls}" href="${esc(href)}" ${S.demo ? 'data-demo="1"' : 'target="_blank" rel="noopener noreferrer"'}>`;
 }
 function rowLine(it, right, hot) {
