@@ -72,6 +72,11 @@ function liveSource(pca, account) {
     for (const l of libs) { const b = decodeURIComponent(l.webUrl); if (d.startsWith(b + "/")) return {lib: l.name, rel: d.slice(b.length + 1)}; }
     return null;
   }
+  function parentOfRef(ref, u) {  // FileRef = cesta na serveri, spoľahlivejšia než webUrl z položiek zoznamu
+    const d = String(ref || "");
+    for (const l of libs) { const b = decodeURIComponent(new URL(l.webUrl).pathname); if (d.startsWith(b + "/")) { const parts = d.slice(b.length + 1).split("/"); parts.pop(); return {lib: l.name, path: parts.join("/")}; } }
+    return parentOfUrl(u);
+  }
   function parentOfUrl(u) { const x = libOfUrl(u); if (!x) return null; const parts = x.rel.split("/"); parts.pop(); return {lib: x.lib, path: parts.join("/")}; }
   const toItem = (lib, it) => ({
     id: it.id, driveId: it.parentReference?.driveId, parentId: it.parentReference?.id, lib, name: it.name, folder: !!it.folder,
@@ -143,10 +148,10 @@ function liveSource(pca, account) {
       if (!r.length) {  // index vyhľadávania ešte nemusí byť hotový – čítame priamo zo zoznamov
         for (const l of libs) {
           if (!l.listId) continue;
-          const items = await all(`/sites/${site.id}/lists/${l.listId}/items?$expand=fields($select=FileLeafRef,FSObjType),driveItem($select=id,name,webUrl,lastModifiedDateTime,parentReference)&$top=500`, {}, 3000);
+          const items = await all(`/sites/${site.id}/lists/${l.listId}/items?$expand=fields($select=FileLeafRef,FileRef,FSObjType),driveItem($select=id,name,webUrl,lastModifiedDateTime,parentReference)&$top=500`, {}, 3000);
           for (const i of items) {
             if (String(i.fields?.FSObjType) !== "0" || !i.driveItem) continue;
-            const p = parentOfUrl(i.driveItem.webUrl);
+            const p = parentOfRef(i.fields?.FileRef, i.driveItem.webUrl);
             r.push({id: i.driveItem.id, driveId: i.driveItem.parentReference?.driveId, name: i.driveItem.name, webUrl: i.driveItem.webUrl,
                     modified: i.driveItem.lastModifiedDateTime, lib: l.name, path: p?.path || ""});
           }
@@ -163,7 +168,7 @@ function liveSource(pca, account) {
         try { items = await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}&$filter=fields/${m.rok} le ${year}`, {headers: {Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly"}}); }
         catch { items = (await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}`, {}, 5000)).filter(i => Number(i.fields?.[m.rok]) && Number(i.fields[m.rok]) <= year); }
         for (const i of items) {
-          const p = parentOfUrl(i.driveItem?.webUrl);
+          const p = parentOfRef(i.fields?.FileRef, i.driveItem?.webUrl);
           out.push({id: i.driveItem?.id, driveId: i.driveItem?.parentReference?.driveId, name: i.fields?.FileLeafRef, webUrl: i.driveItem?.webUrl,
                     rok: i.fields?.[m.rok], cs: m.cs ? i.fields?.[m.cs] : "", lib: l.name, path: p?.path || ""});
         }
@@ -193,11 +198,11 @@ function liveSource(pca, account) {
         const rows = [];
         for (const l of libs) {
           const m = colMap[l.name]; if (!l.listId || !m) continue;
-          const fl = ["FileLeafRef", "FSObjType", m.arch, m.cs, m.edu, m.pred].filter(Boolean).join(",");
+          const fl = ["FileLeafRef", "FileRef", "FSObjType", m.arch, m.cs, m.edu, m.pred].filter(Boolean).join(",");
           const items = await all(`/sites/${site.id}/lists/${l.listId}/items?$expand=fields($select=${fl}),driveItem($select=id,name,webUrl,lastModifiedDateTime,parentReference)&$top=500`, {}, 5000);
           for (const i of items) {
             if (String(i.fields?.FSObjType) !== "0" || !i.driveItem) continue;
-            const p = parentOfUrl(i.driveItem.webUrl), f = fieldsOf(l.name, i.fields);
+            const p = parentOfRef(i.fields?.FileRef, i.driveItem.webUrl), f = fieldsOf(l.name, i.fields);
             rows.push({id: i.driveItem.id, driveId: i.driveItem.parentReference?.driveId, name: i.driveItem.name, webUrl: i.driveItem.webUrl,
                        modified: i.driveItem.lastModifiedDateTime, lib: l.name, path: p?.path || "", f,
                        key: [f.arch, f.cs, f.edu, f.pred].filter(Boolean).map(x => norm(String(x)).replace(/\s+/g, "")).join("|")});
@@ -226,12 +231,12 @@ function liveSource(pca, account) {
       const out = [];
       for (const l of libs) {
         const m = colMap[l.name]; if (!m?.sig || !l.listId) continue;
-        const sel = `$expand=fields($select=FileLeafRef,${m.sig}),driveItem($select=id,webUrl,parentReference)&$top=500`;
+        const sel = `$expand=fields($select=FileLeafRef,FileRef,${m.sig}),driveItem($select=id,webUrl,parentReference)&$top=500`;
         let items;
         try { items = await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}&$filter=fields/${m.sig} eq 'Čaká na podpis'`, {headers: {Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly"}}); }
         catch { items = (await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}`, {}, 5000)).filter(i => i.fields?.[m.sig] === "Čaká na podpis"); }
         for (const i of items) {
-          const p = parentOfUrl(i.driveItem?.webUrl);
+          const p = parentOfRef(i.fields?.FileRef, i.driveItem?.webUrl);
           out.push({id: i.driveItem?.id, driveId: i.driveItem?.parentReference?.driveId, name: i.fields?.FileLeafRef, webUrl: i.driveItem?.webUrl, lib: l.name, path: p?.path || ""});
         }
       }
