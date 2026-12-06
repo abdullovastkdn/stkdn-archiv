@@ -473,6 +473,7 @@ function router() {
 
 async function enter(src) {
   S = src;
+  document.body.classList.add("signed");
   $("gate").hidden = true; $("app").hidden = false;
   loading("Pripájam sa k archívu…");
   try {
@@ -492,7 +493,6 @@ async function loadDemo() {
 async function start() {
   $("sf").addEventListener("submit", e => { e.preventDefault(); const q = $("q").value.trim(); if (q) location.hash = "#/hladat/" + encodeURIComponent(q); });
   $("out").addEventListener("click", () => S?.signOut());
-  $("tryDemo").addEventListener("click", loadDemo);
   document.addEventListener("click", e => { const a = e.target.closest("a[data-demo]"); if (a) { e.preventDefault(); note("V ukážke sa dokumenty neotvárajú – po prihlásení sa otvoria v prehliadači."); } });
   window.addEventListener("hashchange", router);
 
@@ -509,7 +509,7 @@ async function start() {
       if (acc) { pca.setActiveAccount(acc); ss.set("stkdnDemo", null); return enter(liveSource(pca, acc)); }
     } catch (e) { $("err").textContent = "Prihlásenie sa nepodarilo. Skúste to znova."; $("err").hidden = false; console.error(e); }
   }
-  if (ss.get("stkdnDemo")) return loadDemo();
+  if (!C.clientId) return loadDemo(); /* ukážka iba bez nastaveného clientId (lokálny vývoj) */
   $("gate").hidden = false;
   $("signin").addEventListener("click", () => {
     if (!pca) { $("err").textContent = "Prihlásenie začne fungovať po registrácii aplikácie v Microsoft Entra. Zatiaľ si pozrite ukážku."; $("err").hidden = false; return; }

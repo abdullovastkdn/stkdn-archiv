@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400&family=Open+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
 <header class="band">
@@ -25,7 +25,7 @@
   </div>
   <div class="title">
    <h1>Archív STKDN</h1>
-   <p>registratúra a archív dokumentov podľa registratúrneho plánu</p>
+   <p class="priv">registratúra a archív dokumentov podľa registratúrneho plánu</p>
    <span class="demo" id="demoTag" hidden>UKÁŽKA – vymyslené údaje, nie skutočný archív</span>
   </div>
  </div>
@@ -36,13 +36,11 @@
   <section class="login">
    <h2>Prihlásenie</h2>
    <div class="in">
-    <p>Prihláste sa svojím školským účtom <b>@stkdn.sk</b>. Uvidíte iba tie časti archívu, ku ktorým máte oprávnenie.</p>
+    <p>Prihláste sa svojím školským účtom.</p>
     <button class="btn ms" id="signin" type="button"><svg viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>Prihlásiť sa cez Microsoft</button>
     <p class="err" id="err" hidden></p>
-    <button class="out" id="tryDemo" type="button">Pozrieť si ukážku bez prihlásenia</button>
    </div>
   </section>
-  <p class="lock">Dokumenty zostávajú v SharePointe školy. Táto stránka ich iba zobrazuje – podľa oprávnení prihláseného používateľa a s overením v aplikácii Microsoft Authenticator.</p>
  </div>
 
  <div id="app" hidden>
@@ -55,7 +53,7 @@
 
  <div class="wrap foot">
   <span>Web: www.stkdn.sk</span><span>Email: stkdn@stkdn.sk</span><span>Mobil: 0903 404 372</span>
-  <p>Archív sa vedie podľa registratúrneho poriadku a plánu STKDN (zákon č. 395/2002 Z. z., vyhláška č. 410/2015 Z. z.). Prístup k osobným údajom sa riadi nariadením GDPR – obsah nesťahujte na súkromné zariadenia.</p>
+  <p class="priv">Archív sa vedie podľa registratúrneho poriadku a plánu STKDN (zákon č. 395/2002 Z. z., vyhláška č. 410/2015 Z. z.). Prístup k osobným údajom sa riadi nariadením GDPR – obsah nesťahujte na súkromné zariadenia.</p>
  </div>
 </main>
 
@@ -73,9 +71,9 @@
   <form method="dialog"><button class="btn">Rozumiem</button></form>
  </div>
 </dialog>
-<script src="config.js?v=3"></script>
-<script src="plan.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="plan.js?v=4"></script>
 <script src="msal-browser.min.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

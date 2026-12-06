@@ -130,3 +130,5 @@ dialog .in{padding:14px 18px 18px}
 dialog ol{padding-left:20px;margin:8px 0}
 dialog li{margin:6px 0}
 @media(max-width:640px){.acts{justify-content:flex-start}}
+
+body:not(.signed) .priv{display:none}
