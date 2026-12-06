@@ -139,3 +139,4 @@ body:not(.signed) .priv{display:none}
 .about h3{margin:0 0 6px;color:var(--navy);font:700 15px "Open Sans",sans-serif;text-transform:uppercase;letter-spacing:.04em}
 .about ul{margin:0;padding-left:18px;font-size:14.5px;color:#222;display:grid;gap:4px}
 @media (max-width:680px){.cols2{grid-template-columns:1fr}}
+.nm .xm{display:block;color:var(--mute);font-size:13px;margin-top:2px}
