@@ -8,5 +8,5 @@ window.CONFIG = {
   siteHost: "stkdn.sharepoint.com",
   sitePath: "/sites/ArchivSTKDN",
   libraries: ["Archív", "Dôverné"],              // knižnice zobrazené v portáli (v tomto poradí)
-  scopes: ["User.Read", "Sites.Read.All"]        // iba čítanie; oprávnenia určuje SharePoint
+  scopes: ["User.Read", "Sites.ReadWrite.All"]   // čítanie, nahrávanie a podpisy; oprávnenia určuje SharePoint
 };

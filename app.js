@@ -59,7 +59,7 @@ function liveSource(pca, account) {
   function fieldsOf(lib, f) {
     const m = colMap[lib] || {};
     const g = k => m[k] ? f?.[m[k]] : undefined;
-    return {cs: g("cs"), dat: g("dat"), osoba: g("osoba"), rok: g("rok"), orig: g("orig")};
+    return {cs: g("cs"), dat: g("dat"), osoba: g("osoba"), rok: g("rok"), orig: g("orig"), sig: g("sig"), signer: g("signer")};
   }
   function libOfUrl(u) {
     const d = decodeURIComponent(u || "");
@@ -68,7 +68,7 @@ function liveSource(pca, account) {
   }
   function parentOfUrl(u) { const x = libOfUrl(u); if (!x) return null; const parts = x.rel.split("/"); parts.pop(); return {lib: x.lib, path: parts.join("/")}; }
   const toItem = (lib, it) => ({
-    id: it.id, driveId: it.parentReference?.driveId, name: it.name, folder: !!it.folder,
+    id: it.id, driveId: it.parentReference?.driveId, parentId: it.parentReference?.id, lib, name: it.name, folder: !!it.folder,
     childCount: it.folder?.childCount, size: it.size, modified: it.lastModifiedDateTime,
     by: it.lastModifiedBy?.user?.displayName, webUrl: it.webUrl, f: fieldsOf(lib, it.listItem?.fields)
   });
@@ -86,7 +86,9 @@ function liveSource(pca, account) {
           const m = {};
           for (const c of cols) {
             const d = norm(c.displayName);
-            if (!m.cs && d.includes("spis")) m.cs = c.name;
+            if (!m.sig && d === "podpis") m.sig = c.name;
+            else if (!m.signer && d.startsWith("podpisal")) m.signer = c.name;
+            else if (!m.cs && d.includes("spis")) m.cs = c.name;
             else if (!m.rok && d.includes("vyrad")) m.rok = c.name;
             else if (!m.orig && d.includes("origin")) m.orig = c.name;
             else if (!m.osoba && (d.includes("osoba") || d.includes("ziak") || d.includes("zamestnan"))) m.osoba = c.name;
@@ -160,6 +162,39 @@ function liveSource(pca, account) {
       const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=id,@microsoft.graph.downloadUrl`);
       return j["@microsoft.graph.downloadUrl"];
     },
+    async getBlob(it) {
+      const u = await this.download(it);
+      const r = await fetch(u); if (!r.ok) throw new Error("download " + r.status);
+      return r.blob();
+    },
+    async upload(lib, path, filename, blob) {
+      const l = libs.find(x => x.name === lib);
+      const p = (path ? encPath(path) + "/" : "") + encodeURIComponent(filename);
+      const r = await fetch(`${G}/drives/${l.id}/root:/${p}:/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": blob.type || "application/octet-stream"}, body: blob});
+      if (!r.ok) { const e = new Error("upload " + r.status); e.status = r.status; throw e; }
+      return r.json();
+    },
+    async setFields(lib, driveId, itemId, vals) {
+      const m = colMap[lib] || {}, body = {};
+      for (const [k, v] of Object.entries(vals)) if (m[k]) body[m[k]] = v;
+      if (!Object.keys(body).length) throw new Error("Stĺpce Podpis/Podpísal v knižnici chýbajú.");
+      return graph(`/drives/${driveId}/items/${itemId}/listItem/fields`, {method: "PATCH", body});
+    },
+    async pending() {
+      const out = [];
+      for (const l of libs) {
+        const m = colMap[l.name]; if (!m?.sig || !l.listId) continue;
+        const sel = `$expand=fields($select=FileLeafRef,${m.sig}),driveItem($select=id,webUrl,parentReference)&$top=500`;
+        let items;
+        try { items = await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}&$filter=fields/${m.sig} eq 'Čaká na podpis'`, {headers: {Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly"}}); }
+        catch { items = (await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}`, {}, 5000)).filter(i => i.fields?.[m.sig] === "Čaká na podpis"); }
+        for (const i of items) {
+          const p = parentOfUrl(i.driveItem?.webUrl);
+          out.push({id: i.driveItem?.id, driveId: i.driveItem?.parentReference?.driveId, name: i.fields?.FileLeafRef, webUrl: i.driveItem?.webUrl, lib: l.name, path: p?.path || ""});
+        }
+      }
+      return out;
+    },
     async signOut() { await pca.logoutRedirect({account, postLogoutRedirectUri: location.href.split("#")[0]}); }
   };
 }
@@ -169,7 +204,7 @@ function demoSource() {
   const D = window.DEMO, now = Date.now();
   const files = Object.entries(D.files).flatMap(([lib, arr]) => arr.map((f, i) => ({
     id: lib + i, lib, path: f.path, name: f.name, folder: false, size: 90000 + i * 37000, modified: new Date(now - f.ago * 864e5 - 3600e3).toISOString(),
-    by: "Ukážkový používateľ", webUrl: "#", f: {cs: f.cs, dat: f.dat, osoba: f.osoba, rok: f.rok, orig: f.orig}
+    by: "Ukážkový používateľ", webUrl: "#", f: {cs: f.cs, dat: f.dat, osoba: f.osoba, rok: f.rok, orig: f.orig, sig: f.sig, signer: f.signer}
   })));
   const parent = p => p.split("/").slice(0, -1).join("/");
   const kids = (lib, path) => [
@@ -194,6 +229,7 @@ function demoSource() {
     async recent(n) { return [...files].sort((a, b) => new Date(b.modified) - new Date(a.modified)).slice(0, n); },
     async discard(y) { return files.filter(f => f.f.rok <= y).map(f => ({...f, rok: f.f.rok, cs: f.f.cs})); },
     async download() { return null; },
+    async pending() { return files.filter(f => f.f.sig === "Čaká na podpis"); },
     async signOut() { ss.set("stkdnDemo", null); location.hash = ""; location.reload(); }
   };
 }
@@ -226,7 +262,11 @@ async function home() {
   view.innerHTML = `<div class="top">
     <section class="box"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
     <section class="box"><h2><span>Na vyradenie v roku ${YEAR}</span><small><a href="#/vyradenie">celý zoznam</a></small></h2><div id="vyr"><div class="empty">Načítavam…</div></div></section>
-  </div><div id="secs"></div>`;
+  </div><div id="pend"></div><div id="secs"></div>`;
+  S.pending().then(r => {
+    if (!r.length) return;
+    $("pend").innerHTML = `<section class="box pend"><h2><span>Čaká na podpis (${r.length})</span><small><a href="#/na-podpis">celý zoznam</a></small></h2>${r.slice(0, 6).map(it => rowLine(it, "na podpis", true)).join("")}</section>`;
+  }).catch(() => {});
   S.recent(8).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
    .catch(() => { $("rec").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });
   S.discard(YEAR).then(r => {
@@ -266,16 +306,118 @@ async function folder(lib, path) {
   const folders = items.filter(i => i.folder).sort((a, b) => a.name.localeCompare(b.name, "sk"));
   const docs = items.filter(i => !i.folder).sort((a, b) => String(b.f?.dat || b.modified).localeCompare(String(a.f?.dat || a.modified)));
   const url = await S.folderUrl(lib, path);
-  view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Pridať / upraviť v SharePointe</a>`}</div>
+  view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
   ${items.length ? `<table><thead><tr>${docs.length ? "<th>Názov</th><th>Číslo spisu</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"7\">Priečinky</th>"}</tr></thead><tbody>
   ${folders.map(i => { const x = info(i.name); return `<tr class="fold"><td class="nm" colspan="6"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
   ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">
-    <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a><small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small></td>
+    <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small></td>
     <td class="num" data-l="Číslo spisu">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
     <td class="num" data-l="Vyradiť v r.">${esc(f.rok || "")}${hot ? ' <span class="k y">na vyradenie</span>' : ""}</td><td data-l="Originál">${esc(f.orig || "")}</td>
-    <td class="ac"><button class="btn ghost sm" type="button" data-dl="${esc(i.id)}">Stiahnuť</button></td></tr>`; }).join("")}
+    <td class="ac">${actions(i)}</td></tr>`; }).join("")}
   </tbody></table>` : `<div class="state">Priečinok je zatiaľ prázdny.</div>`}`;
-  view.querySelectorAll("[data-dl]").forEach(b => b.addEventListener("click", () => download(docs.find(d => d.id === b.dataset.dl))));
+  const byId = id => docs.find(d => d.id === id);
+  view.querySelectorAll("[data-dl]").forEach(b => b.addEventListener("click", () => download(byId(b.dataset.dl))));
+  view.querySelectorAll("[data-sign]").forEach(b => b.addEventListener("click", () => signDoc(byId(b.dataset.sign), path, b)));
+  view.querySelectorAll("[data-upsig]").forEach(b => b.addEventListener("click", () => pickFiles(false, fs => uploadSigned(byId(b.dataset.upsig), path, fs[0]))));
+  view.querySelectorAll("[data-mark]").forEach(b => b.addEventListener("click", () => markPending(byId(b.dataset.mark), b.dataset.v === "1")));
+  $("upNew")?.addEventListener("click", () => pickFiles(true, fs => uploadNew(lib, path, fs)));
+}
+
+/* ---------- podpisovanie KEP (Autogram) a nahrávanie ---------- */
+const AG = "http://localhost:37200";
+function sigBadge(f) {
+  if (f.sig === "Podpísané KEP") return ` <span class="k ok">✓ Podpísané KEP${f.signer ? " – " + esc(f.signer) : ""}</span>`;
+  if (f.sig === "Čaká na podpis") return ` <span class="k y">čaká na podpis</span>`;
+  return "";
+}
+function actions(i) {
+  const f = i.f || {}, id = esc(i.id), signed = f.sig === "Podpísané KEP";
+  return `<div class="acts">${signed ? "" : `<button class="btn sm" type="button" data-sign="${id}">Podpísať</button>`}
+    <button class="btn ghost sm" type="button" data-dl="${id}">Stiahnuť</button>
+    ${signed ? "" : `<button class="out sm" type="button" data-upsig="${id}">nahrať podpísaný</button>
+    <button class="out sm" type="button" data-mark="${id}" data-v="${f.sig === "Čaká na podpis" ? "0" : "1"}">${f.sig === "Čaká na podpis" ? "zrušiť „na podpis“" : "označiť na podpis"}</button>`}</div>`;
+}
+function pickFiles(multi, cb) {
+  const inp = document.createElement("input"); inp.type = "file"; inp.multiple = multi; inp.hidden = true;
+  inp.addEventListener("change", () => { if (inp.files.length) cb([...inp.files]); inp.remove(); });
+  document.body.appendChild(inp); inp.click();
+}
+const cnOf = dn => (/CN=([^,]+)/.exec(dn || "") || [])[1] || "";
+const b64of = blob => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = ko; r.readAsDataURL(blob); });
+const blobOf = (b64, type) => { const bin = atob(b64), a = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k); return new Blob([a], {type}); };
+async function agUp(ms = 1500) {
+  try { const c = new AbortController(); setTimeout(() => c.abort(), ms); const r = await fetch(AG + "/info", {signal: c.signal}); return r.ok; } catch { return false; }
+}
+async function ensureAutogram() {
+  if (await agUp()) return true;
+  note("Spúšťam program Autogram…");
+  const fr = document.createElement("iframe"); fr.hidden = true; fr.src = "autogram://go"; document.body.appendChild(fr); setTimeout(() => fr.remove(), 3000);
+  for (let k = 0; k < 12; k++) { await new Promise(r => setTimeout(r, 1000)); if (await agUp(800)) return true; }
+  $("agHelp").showModal();
+  return false;
+}
+async function signDoc(it, path, btn) {
+  if (!it) return;
+  if (S.demo) return note("V ukážke sa nepodpisuje – po prihlásení sa dokument podpíše cez Autogram a občiansky preukaz.");
+  btn.disabled = true;
+  try {
+    if (!await ensureAutogram()) return;
+    note("Sťahujem dokument na podpis…");
+    const blob = await S.getBlob(it), isPdf = /\.pdf$/i.test(it.name);
+    note("Podpíšte dokument v okne Autogramu (občiansky preukaz + BOK)…");
+    const r = await fetch(AG + "/sign", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+      document: {filename: it.name, content: await b64of(blob)},
+      parameters: isPdf ? {level: "PAdES_BASELINE_B"} : {level: "XAdES_BASELINE_B", container: "ASiC_E"},
+      payloadMimeType: (isPdf ? "application/pdf" : (blob.type || "application/octet-stream")) + ";base64"})});
+    if (r.status === 204) return note("Podpisovanie bolo zrušené.");
+    if (!r.ok) { let m = ""; try { m = (await r.json()).message || ""; } catch {} throw new Error("Autogram " + r.status + " " + m); }
+    const j = await r.json();
+    const name = isPdf ? it.name : it.name.replace(/\.[^.]+$/, "") + ".asice";
+    note("Ukladám podpísaný dokument do archívu…");
+    const up = await S.upload(it.lib, path, name, blobOf(j.content, j.mimeType || (isPdf ? "application/pdf" : "application/vnd.etsi.asic-e+zip")));
+    await S.setFields(it.lib, up.parentReference.driveId, up.id, {sig: "Podpísané KEP", signer: cnOf(j.signedBy)});
+    if (!isPdf) await S.setFields(it.lib, it.driveId, it.id, {sig: null}).catch(() => {});
+    note("✓ Dokument je podpísaný a uložený.");
+    router();
+  } catch (e) { console.error(e); note("Podpisovanie sa nepodarilo: " + (e.message || e)); }
+  finally { btn.disabled = false; }
+}
+async function uploadSigned(it, path, file) {
+  if (!it || !file) return;
+  if (S.demo) return note("V ukážke sa nenahráva.");
+  try {
+    const bothPdf = /\.pdf$/i.test(it.name) && /\.pdf$/i.test(file.name);
+    note("Nahrávam podpísaný dokument…");
+    const up = await S.upload(it.lib, path, bothPdf ? it.name : file.name, file);
+    await S.setFields(it.lib, up.parentReference.driveId, up.id, {sig: "Podpísané KEP"});
+    if (up.id !== it.id) await S.setFields(it.lib, it.driveId, it.id, {sig: null}).catch(() => {});
+    note("✓ Podpísaný dokument je uložený."); router();
+  } catch (e) { console.error(e); note("Nahrávanie sa nepodarilo."); }
+}
+async function uploadNew(lib, path, files) {
+  if (S.demo) return note("V ukážke sa nenahráva.");
+  try {
+    for (const [k, f] of files.entries()) { note(`Nahrávam ${k + 1}/${files.length}: ${f.name}`); await S.upload(lib, path, f.name, f); }
+    note("✓ Nahrané. Doplňte číslo spisu v SharePointe alebo dokument podpíšte."); router();
+  } catch (e) { console.error(e); note(e.status === 403 ? "Do tohto priečinka nemáte právo nahrávať." : "Nahrávanie sa nepodarilo."); }
+}
+async function markPending(it, on) {
+  if (!it) return;
+  if (S.demo) return note("V ukážke sa neukladá.");
+  try { await S.setFields(it.lib, it.driveId, it.id, {sig: on ? "Čaká na podpis" : null}); router(); }
+  catch (e) { console.error(e); note("Nepodarilo sa uložiť."); }
+}
+async function pendingPage() {
+  crumbs([["Čaká na podpis", null]]);
+  loading();
+  let r;
+  try { r = await S.pending(); } catch (e) { return fail(e); }
+  view.innerHTML = `<div class="fh"><h2>Čaká na podpis</h2><div class="meta"><span class="k y">${plural(r.length, "dokument", "dokumenty", "dokumentov")}</span></div></div>
+  <p class="lead">Dokumenty označené na podpis. Otvorte priečinok a kliknite na „Podpísať“ – podpis sa urobí občianskym preukazom (eID) cez program Autogram.</p>
+  ${r.length ? `<table><thead><tr><th>Názov</th><th>Kde je uložený</th></tr></thead><tbody>${r.map(i => {
+    const where = [i.lib, ...(i.path || "").split("/").filter(Boolean).map(s => info(s).code || info(s).title)].join(" › ");
+    return `<tr class="hot"><td class="nm">${openLink(i)}${esc(i.name)}</a></td><td data-l="Kde"><a href="${route(i.lib, i.path)}">${esc(where)}</a></td></tr>`;
+  }).join("")}</tbody></table>` : `<div class="state">Nič nečaká na podpis.</div>`}`;
 }
 
 async function search(q) {
@@ -325,6 +467,7 @@ function router() {
   if (h.startsWith("k/")) { const [lib, ...rest] = h.slice(2).split("/"); return folder(decodeURIComponent(lib), decPath(rest.join("/"))); }
   if (h.startsWith("hladat/")) return search(decodeURIComponent(h.slice(7)));
   if (h === "vyradenie") return discardPage();
+  if (h === "na-podpis") return pendingPage();
   return home();
 }
 

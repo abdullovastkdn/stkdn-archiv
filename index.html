@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com; frame-src https://login.microsoftonline.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com https://*.svc.ms http://localhost:37200; frame-src https://login.microsoftonline.com autogram:; base-uri 'none'; form-action 'self'">
 <title>Archív STKDN</title>
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400&family=Open+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body>
 <header class="band">
@@ -59,9 +59,23 @@
  </div>
 </main>
 
+<dialog id="agHelp">
+ <h2>Podpisovanie občianskym preukazom</h2>
+ <div class="in">
+  <p>Na podpis priamo z archívu je potrebný bezplatný program <b>Autogram</b> (Slovensko.Digital). Inštaluje sa raz.</p>
+  <ol>
+   <li>Stiahnite Autogram pre svoj počítač: <a href="https://github.com/slovensko-digital/autogram/releases/latest" target="_blank" rel="noopener noreferrer">github.com/slovensko-digital/autogram</a> a nainštalujte ho.</li>
+   <li>Pripojte čítačku a vložte občiansky preukaz s čipom (rovnako ako pri prihlásení na slovensko.sk).</li>
+   <li>Ak sa prehliadač opýta, či môže stránka komunikovať so zariadeniami v miestnej sieti, kliknite <b>Povoliť</b>.</li>
+   <li>Kliknite znova na <b>Podpísať</b>. Po zadaní BOK sa podpísaný dokument uloží späť do archívu.</li>
+  </ol>
+  <p class="lead">Iná možnosť: Stiahnuť → podpísať v D.Signer → „nahrať podpísaný“.</p>
+  <form method="dialog"><button class="btn">Rozumiem</button></form>
+ </div>
+</dialog>
 <script src="config.js"></script>
 <script src="plan.js"></script>
 <script src="msal-browser.min.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
