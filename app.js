@@ -116,15 +116,29 @@ function liveSource(pca, account) {
       try { j = await graph("/search/query", {method: "POST", body}); }
       catch (e) { if (!opts.sort) throw e; delete body.requests[0].sortProperties; j = await graph("/search/query", {method: "POST", body}); }
       const hits = (j.value?.[0]?.hitsContainers || []).flatMap(h => h.hits || []);
+      console.info("[archiv] hľadanie:", hits.length, "výsledkov");
       return hits.map(h => {
-        const r = h.resource, p = parentOfUrl(r.webUrl);
+        const r = h.resource, p = parentOfUrl(r.webUrl), l = libs.find(x => x.id === r.parentReference?.driveId);
         return {id: r.id, driveId: r.parentReference?.driveId, name: r.name, folder: !!r.folder, webUrl: r.webUrl, modified: r.lastModifiedDateTime,
-                snippet: h.summary || "", lib: p?.lib, path: p?.path};
+                snippet: h.summary || "", lib: p?.lib || l?.name, path: p?.path || ""};
       }).filter(x => x.lib);
     },
     async recent(n) {
-      const r = await this.search("IsDocument:true", {sort: true, size: 25});
-      return r.filter(x => !x.folder).sort((a, b) => new Date(b.modified) - new Date(a.modified)).slice(0, n);
+      let r = [];
+      try { r = (await this.search("IsDocument:true", {sort: true, size: 25})).filter(x => !x.folder); } catch {}
+      if (!r.length) {  // index vyhľadávania ešte nemusí byť hotový – čítame priamo zo zoznamov
+        for (const l of libs) {
+          if (!l.listId) continue;
+          const items = await all(`/sites/${site.id}/lists/${l.listId}/items?$expand=fields($select=FileLeafRef,FSObjType),driveItem($select=id,name,webUrl,lastModifiedDateTime,parentReference)&$top=500`, {}, 3000);
+          for (const i of items) {
+            if (String(i.fields?.FSObjType) !== "0" || !i.driveItem) continue;
+            const p = parentOfUrl(i.driveItem.webUrl);
+            r.push({id: i.driveItem.id, driveId: i.driveItem.parentReference?.driveId, name: i.driveItem.name, webUrl: i.driveItem.webUrl,
+                    modified: i.driveItem.lastModifiedDateTime, lib: l.name, path: p?.path || ""});
+          }
+        }
+      }
+      return r.sort((a, b) => new Date(b.modified) - new Date(a.modified)).slice(0, n);
     },
     async discard(year) {
       const out = [];
