@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com; frame-src https://login.microsoftonline.com; base-uri 'none'; form-action 'none'">
+<title>Archív STKDN</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400&family=Open+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <div class="lh">
+   <div class="logo" role="img" aria-label="Logo STKDN"></div>
+   <div><b>Súkromné tanečné konzervatórium Dušana Nebylu</b><span>Kalinčiakova 2911/47, 917 01 Trnava</span></div>
+   <div class="sp"></div>
+   <div class="who" id="who" hidden><span id="whoName"></span><button class="out" id="out" type="button">Odhlásiť</button></div>
+  </div>
+  <div class="title">
+   <h1>Archív STKDN</h1>
+   <p>registratúra a archív dokumentov podľa registratúrneho plánu</p>
+   <span class="demo" id="demoTag" hidden>UKÁŽKA – vymyslené údaje, nie skutočný archív</span>
+  </div>
+ </div>
+</header>
+
+<main class="band">
+ <div class="wrap" id="gate" hidden>
+  <section class="login">
+   <h2>Prihlásenie</h2>
+   <div class="in">
+    <p>Prihláste sa svojím školským účtom <b>@stkdn.sk</b>. Uvidíte iba tie časti archívu, ku ktorým máte oprávnenie.</p>
+    <button class="btn ms" id="signin" type="button"><svg viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>Prihlásiť sa cez Microsoft</button>
+    <p class="err" id="err" hidden></p>
+    <button class="out" id="tryDemo" type="button">Pozrieť si ukážku bez prihlásenia</button>
+   </div>
+  </section>
+  <p class="lock">Dokumenty zostávajú v SharePointe školy. Táto stránka ich iba zobrazuje – podľa oprávnení prihláseného používateľa a s overením v aplikácii Microsoft Authenticator.</p>
+ </div>
+
+ <div id="app" hidden>
+  <div class="wrap bar">
+   <form id="sf" role="search"><input id="q" type="search" placeholder="Hľadať v archíve – názov, číslo spisu, text v PDF…" aria-label="Hľadať v archíve"><button class="btn" type="submit">Hľadať</button></form>
+   <nav class="crumbs" id="crumbs" aria-label="Kde sa nachádzate"></nav>
+  </div>
+  <div class="wrap" id="view"></div>
+ </div>
+
+ <div class="wrap foot">
+  <span>Web: www.stkdn.sk</span><span>Email: stkdn@stkdn.sk</span><span>Mobil: 0903 404 372</span>
+  <p>Archív sa vedie podľa registratúrneho poriadku a plánu STKDN (zákon č. 395/2002 Z. z., vyhláška č. 410/2015 Z. z.). Prístup k osobným údajom sa riadi nariadením GDPR – obsah nesťahujte na súkromné zariadenia.</p>
+ </div>
+</main>
+
+<script src="config.js"></script>
+<script src="plan.js"></script>
+<script src="msal-browser.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
