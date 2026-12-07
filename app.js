@@ -19,9 +19,15 @@ const ago = d => { const t = (Date.now() - new Date(d)) / 864e5; return t < 1 ? 
 const plural = (n, a, b, c) => `${n} ${n === 1 ? a : n >= 2 && n <= 4 ? b : c}`;
 
 /* ---------- názvy priečinkov podľa registratúrneho plánu ---------- */
-const SPECIAL = {"00_Na-spracovanie": "Na spracovanie", "00_Registraturny-dennik-export": "Registratúrny denník (export)"};
+const SPECIAL = {"00_Na-spracovanie": "Na spracovanie", "00_Registraturny-dennik-export": "Registratúrny denník (export)", "00_Tlaciva-a-vzory": "Tlačivá a vzory",
+  "00_Pravidla-archivu": "Pravidlá archívu", "01_Zapisnice": "Zápisnice"};
+const TITLES = {"Pedagogicka-rada": "Pedagogická rada", "Umelecka-rada": "Umelecká rada", "Rada-skoly": "Rada školy", "Rodicovske-zdruzenie": "Rodičovské združenie",
+  "Predmetova-komisia": "Predmetová komisia", "Predmetove-komisie": "Predmetové komisie", "Metodicke-zdruzenie": "Metodické združenie", "Metodicke-zdruzenia": "Metodické združenia",
+  "Porady-riaditela": "Porady riaditeľa", "Na-zverejnenie-anonymizovane": "Na zverejnenie (anonymizované)", "Pre-zakonnych-zastupcov": "Pre zákonných zástupcov",
+  "Pre-triednych-ucitelov": "Pre triednych učiteľov", "Pre-zamestnancov": "Pre zamestnancov"};
 function info(name) {
   if (SPECIAL[name]) return {code: "•", title: SPECIAL[name]};
+  if (TITLES[name]) return {code: "", title: TITLES[name]};
   const m = /^([A-Z]{1,2}\d{0,2})_(.+)$/.exec(name);
   if (m) {
     const c = m[1];
@@ -354,22 +360,26 @@ async function tpLink() {
   const tp = inYear.find(i => i.folder && /tematick/i.test(i.name)); if (!tp) return "";
   return `<h4>Tematické výchovno-vzdelávacie plány</h4><a class="kl fold" href="${route(k.lib, k.path + "/" + yr + "/" + tp.name)}"><span class="ic">▸</span><b>${esc(tp.name)}</b><em>${tp.childCount != null ? plural(tp.childCount, "priečinok", "priečinky", "priečinkov") : ""}</em></a>`;
 }
-const ORGANS = [["AE2", /pedagog/i, "Pedagogická rada"], [null, /umelec/i, "Umelecká rada"], ["AD", /rada.?skoly/i, "Rada školy"],
-  ["AE1", /porady.?riad/i, "Porady riaditeľa"], ["AE5", /predmet/i, "Predmetové komisie"], ["AE6", /metodick/i, "Metodické združenia"], ["AE3", /rodic/i, "Rodičovské združenie"]];
+const ZAP = "01_Zapisnice", ORDER = ["Pedagogicka-rada", "Umelecka-rada", "Rada-skoly", "Porady-riaditela", "Predmetova-komisia", "Predmetove-komisie", "Metodicke-zdruzenia", "Rodicovske-zdruzenie"];
 async function zapBox() {
-  const el = $("kZap"), A = "A_Agenda-riadenia";
+  const el = $("kZap");
   try {
-    const kids = (await S.children("Archív", A)).filter(i => i.folder);
+    const kids = (await S.children("Archív", ZAP)).filter(i => i.folder);
     const zv = kids.find(i => /zverejn|anonym/i.test(i.name));
-    const rows = ORGANS.map(([code, re, label]) => {
-      const f = kids.find(i => (code && i.name.startsWith(code + "_")) || re.test(i.name));
-      return f ? `<a class="kl fold" href="${route("Archív", A + "/" + f.name)}"><span class="ic">${esc(info(f.name).code || "▸")}</span><b>${esc(label)}</b></a>`
-               : `<span class="kl off"><span class="ic">–</span><b>${esc(label)}</b><em>pripravuje sa</em></span>`;
-    });
-    el.querySelector(".kb").innerHTML = rows.join("") + `<h4>Na zverejnenie – bez osobných údajov</h4>` +
-      (zv ? `<a class="kl fold" href="${route("Archív", A + "/" + zv.name)}"><span class="ic">▸</span><b>Anonymizované zápisnice</b></a>`
+    const org = kids.filter(i => i !== zv).sort((a, b) => ((ORDER.indexOf(a.name) + 1) || 99) - ((ORDER.indexOf(b.name) + 1) || 99) || a.name.localeCompare(b.name, "sk"));
+    const yrs = n => n != null ? plural(n, "šk. rok", "šk. roky", "šk. rokov") : "";
+    let conf = "";
+    if (S.libs().some(l => l.name === "Dôverné")) {
+      try { const d = (await S.children("Dôverné", ZAP)).filter(i => i.folder);
+        if (d.length) conf = `<h4>Dôverné – s osobnými údajmi</h4>` + d.map(f => `<a class="kl fold" href="${route("Dôverné", ZAP + "/" + f.name)}"><span class="ic">▸</span><b>${esc(info(f.name).title)}</b><em>${yrs(f.childCount)}</em></a>`).join("");
+      } catch {}
+    }
+    el.querySelector(".kb").innerHTML = org.map(f => `<a class="kl fold" href="${route("Archív", ZAP + "/" + f.name)}"><span class="ic">▸</span><b>${esc(info(f.name).title)}</b><em>${yrs(f.childCount)}</em></a>`).join("") + conf +
+      `<h4>Na zverejnenie – bez osobných údajov</h4>` +
+      (zv ? `<a class="kl fold" href="${route("Archív", ZAP + "/" + zv.name)}"><span class="ic">▸</span><b>Anonymizované zápisnice</b><em>${zv.childCount ? plural(zv.childCount, "položka", "položky", "položiek") : "zatiaľ prázdne"}</em></a>`
           : `<span class="kl off"><span class="ic">–</span><b>Anonymizované zápisnice</b><em>pripravuje sa</em></span>`);
-  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
+    el.querySelector("h2 small").innerHTML = `<a href="${route("Archív", ZAP)}">otvoriť priečinok</a>`;
+  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 404 ? "Priečinok Zápisnice zatiaľ neexistuje." : e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
 }
 async function home() {
   crumbs([]);
@@ -379,7 +389,7 @@ async function home() {
   <div class="keys">
     <section class="box key" id="kSkvp"><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
     <section class="box key" id="kPor"><h2><span>${esc(KEY.por.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
-    <section class="box key" id="kZap"><h2><span>Zápisnice</span><small>podľa orgánov</small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
+    <section class="box key" id="kZap"><h2><span>Zápisnice</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
     <section class="box key wide" id="kPred"><h2><span>Platné smernice a predpisy školy</span><small>podľa čísla predpisu</small></h2><div class="kb cols"><div class="empty">Načítavam…</div></div></section>
   </div>
   <div id="secs"></div>
