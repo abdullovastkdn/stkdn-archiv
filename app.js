@@ -192,8 +192,21 @@ function liveSource(pca, account) {
       await graph(`/drives/${driveId}/items/${itemId}/listItem/fields`, {method: "PATCH", body: {[m.arch]: v}});
       return v;
     },
+    async predpisy() {
+      const rows = await this.rows(), best = new Map();
+      const key = p => { const m = /^(\d+)\/(\d{4})/.exec(String(p)); return m ? [Number(m[2]), Number(m[1])] : [0, 0]; };
+      for (const r of rows) {
+        const p = String(r.f.pred || "").trim(); if (!p || /príloha/i.test(p)) continue;
+        const cur = best.get(p), score = x => (/\.pdf$/i.test(x.name) ? 2 : 0) + (/sken|verzia z webu|na podpis|návrh/i.test(x.name) ? -3 : 0);
+        if (!cur || score(r) > score(cur)) best.set(p, r);
+      }
+      return [...best.values()].sort((a, b) => { const x = key(a.f.pred), y = key(b.f.pred); return y[0] - x[0] || x[1] - y[1]; });
+    },
     async findNumbers(q) {
       const s = norm(q).replace(/\s+/g, ""); if (!/\d/.test(s)) return [];
+      return (await this.rows()).filter(r => r.key.includes(s));
+    },
+    async rows() {
       if (!numCache || Date.now() - numCache.t > 120000) {
         const rows = [];
         for (const l of libs) {
@@ -210,7 +223,7 @@ function liveSource(pca, account) {
         }
         numCache = {t: Date.now(), rows};
       }
-      return numCache.rows.filter(r => r.key.includes(s));
+      return numCache.rows;
     },
     async upload(lib, path, filename, blob) {
       const l = libs.find(x => x.name === lib);
@@ -304,18 +317,68 @@ function rowLine(it, right, hot) {
   return `${openLink(it, "nx" + (hot ? " hot" : "")).replace("<a ", "<a title=\"" + esc(it.name) + "\" ")}<b>${esc(it.name)}</b><em>${esc(right)}</em><small>${esc(where)}</small></a>`;
 }
 
+/* ---------- úvodná stránka ---------- */
+const KEY = {
+  skvp: {lib: "Archív", path: "S_Vychovno-vzdelavaci-proces/SD1_Skolsky-vzdelavaci-program-ucebne-plany", title: "Školský vzdelávací program (ŠkVP)", main: /školský vzdelávací program stkdn/i},
+  tp: {lib: "Archív", path: "S_Vychovno-vzdelavaci-proces/SD2_Ucebne-osnovy"},
+  por: {lib: "Archív", path: "S_Vychovno-vzdelavaci-proces/SN_Skolsky-poriadok", title: "Vnútorný školský poriadok", main: /školský poriadok/i}
+};
+const yearOf = items => items.filter(i => i.folder && /^\d{4}-\d{4}$/.test(i.name)).map(i => i.name).sort().pop();
+const prilNo = n => { const m = /príloha č\.\s*(\d+)/i.exec(n); return m ? Number(m[1]) : null; };
+function keyLink(it, label, right = "") {
+  return `${openLink(it, "kl")}<span class="ic">${esc((it.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span><b>${esc(label || it.name.replace(/\.[^.]+$/, ""))}</b>${right ? `<em>${esc(right)}</em>` : ""}</a>`;
+}
+async function keyBox(id, k, extra) {
+  const el = $(id);
+  try {
+    const yr = yearOf(await S.children(k.lib, k.path));
+    const path = yr ? k.path + "/" + yr : k.path;
+    const docs = (await S.children(k.lib, path)).filter(i => !i.folder);
+    const main = docs.filter(d => k.main.test(d.name) && prilNo(d.name) == null);
+    const pril = docs.filter(d => prilNo(d.name) != null).sort((a, b) => prilNo(a.name) - prilNo(b.name));
+    const rest = docs.filter(d => !main.includes(d) && !pril.includes(d)).sort((a, b) => a.name.localeCompare(b.name, "sk"));
+    el.querySelector(".kb").innerHTML =
+      (main.length ? main.map(d => keyLink(d, k.title.replace(/ \(.*\)$/, "") + (yr ? " " + yr.replace("-", "/") : ""))).join("") : "") +
+      (pril.length ? `<h4>Prílohy</h4>` + pril.map(d => { const ds = d.name.replace(/^.*príloha č\.\s*\d+\s*/i, "").replace(/\.[^.]+$/, "").replace(/^[–-]\s*/, "").replace(/^\((.*)\)$/, "$1"); return keyLink(d, "Príloha č. " + prilNo(d.name) + (ds ? " – " + ds : "")); }).join("") : "") +
+      (rest.length ? `<h4>Súvisiace dokumenty</h4>` + rest.map(d => keyLink(d, d.name.replace(/^Školský vzdelávací program\s*[–-]\s*/i, "").replace(/\.[^.]+$/, ""))).join("") : "") +
+      (extra ? await extra() : "") +
+      (!docs.length && !extra ? `<div class="empty">Zatiaľ prázdne.</div>` : "");
+    el.querySelector("h2 small").innerHTML = `<a href="${route(k.lib, path)}">otvoriť priečinok</a>`;
+  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
+}
+async function tpLink() {
+  const k = KEY.tp, yr = yearOf(await S.children(k.lib, k.path)); if (!yr) return "";
+  const inYear = await S.children(k.lib, k.path + "/" + yr);
+  const tp = inYear.find(i => i.folder && /tematick/i.test(i.name)); if (!tp) return "";
+  return `<h4>Tematické výchovno-vzdelávacie plány</h4><a class="kl fold" href="${route(k.lib, k.path + "/" + yr + "/" + tp.name)}"><span class="ic">▸</span><b>${esc(tp.name)}</b><em>${tp.childCount != null ? plural(tp.childCount, "priečinok", "priečinky", "priečinkov") : ""}</em></a>`;
+}
 async function home() {
   crumbs([]);
   const libs = S.libs();
-  view.innerHTML = `<div class="top">
-    <section class="box"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
+  view.innerHTML = `<div id="pend"></div>
+  <h3 class="sec"><span>Najpoužívanejšie dokumenty</span></h3>
+  <div class="keys">
+    <section class="box key" id="kSkvp"><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
+    <section class="box key" id="kPor"><h2><span>${esc(KEY.por.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
+    <section class="box key wide" id="kPred"><h2><span>Platné smernice a predpisy školy</span><small>podľa čísla predpisu</small></h2><div class="kb cols"><div class="empty">Načítavam…</div></div></section>
+  </div>
+  <div id="secs"></div>
+  <div class="bottom">
+    <section class="box recent"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
     <section class="box"><h2><span>Na vyradenie v roku ${YEAR}</span><small><a href="#/vyradenie">celý zoznam</a></small></h2><div id="vyr"><div class="empty">Načítavam…</div></div></section>
-  </div><div id="pend"></div><div id="secs"></div>`;
+  </div>`;
   S.pending().then(r => {
     if (!r.length) return;
-    $("pend").innerHTML = `<section class="box pend"><h2><span>Čaká na podpis (${r.length})</span><small><a href="#/na-podpis">celý zoznam</a></small></h2>${r.slice(0, 6).map(it => rowLine(it, "na podpis", true)).join("")}</section>`;
+    $("pend").innerHTML = `<a class="pendbar" href="#/na-podpis"><b>Čaká na podpis: ${plural(r.length, "dokument", "dokumenty", "dokumentov")}</b><span>otvoriť zoznam ›</span></a>`;
   }).catch(() => {});
-  S.recent(8).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
+  if (S.libs().some(l => l.name === "Archív")) {
+    keyBox("kSkvp", KEY.skvp, tpLink);
+    keyBox("kPor", KEY.por);
+  }
+  (S.predpisy ? S.predpisy() : Promise.resolve([])).then(r => {
+    $("kPred").querySelector(".kb").innerHTML = r.length ? r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("") : `<div class="empty">Zatiaľ žiadne predpisy s číslom.</div>`;
+  }).catch(() => { $("kPred").querySelector(".kb").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });
+  S.recent(12).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
    .catch(() => { $("rec").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });
   S.discard(YEAR).then(r => {
     $("vyr").innerHTML = r.length ? r.slice(0, 8).map(it => rowLine(it, "vyradiť " + it.rok, true)).join("") + (r.length > 8 ? `<a class="nx" href="#/vyradenie"><b>… a ďalšie (${r.length - 8})</b></a>` : "")
@@ -325,7 +388,7 @@ async function home() {
   for (const l of libs) {
     const box = document.createElement("div");
     const conf = norm(l.name).includes("dover");
-    box.innerHTML = `<h3 class="sec"><span>${esc(l.name)}${conf ? " – osobné údaje" : ""}</span><small>${S.demo ? "" : `<a href="${esc(l.webUrl)}" target="_blank" rel="noopener noreferrer">otvoriť v SharePointe</a>`}</small></h3><div class="tiles"><div class="empty">Načítavam…</div></div>`;
+    box.innerHTML = `<h3 class="sec"><span>${conf ? "Dôverné – osobné údaje" : "Celý archív podľa registratúrneho plánu"}</span><small>${S.demo ? "" : `<a href="${esc(l.webUrl)}" target="_blank" rel="noopener noreferrer">otvoriť v SharePointe</a>`}</small></h3><div class="tiles"><div class="empty">Načítavam…</div></div>`;
     secs.appendChild(box);
     S.children(l.name, "").then(items => {
       const f = items.filter(i => i.folder).sort((a, b) => a.name.localeCompare(b.name, "sk"));
