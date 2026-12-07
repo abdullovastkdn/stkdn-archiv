@@ -385,12 +385,14 @@ async function home() {
   crumbs([]);
   const libs = S.libs();
   view.innerHTML = `<div id="pend"></div>
+  <div class="keys">
+    <section class="box key wide" id="kPred"><h2><span>Platné smernice a predpisy školy</span><small>podľa čísla predpisu</small></h2><div class="kb cols"><div class="empty">Načítavam…</div></div></section>
+  </div>
   <h3 class="sec"><span>Najpoužívanejšie dokumenty</span></h3>
   <div class="keys">
     <section class="box key" id="kSkvp"><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
     <section class="box key" id="kPor"><h2><span>${esc(KEY.por.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
     <section class="box key" id="kZap"><h2><span>Zápisnice</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
-    <section class="box key wide" id="kPred"><h2><span>Platné smernice a predpisy školy</span><small>podľa čísla predpisu</small></h2><div class="kb cols"><div class="empty">Načítavam…</div></div></section>
   </div>
   <div id="secs"></div>
   <div class="bottom">
