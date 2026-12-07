@@ -352,6 +352,23 @@ async function tpLink() {
   const tp = inYear.find(i => i.folder && /tematick/i.test(i.name)); if (!tp) return "";
   return `<h4>Tematické výchovno-vzdelávacie plány</h4><a class="kl fold" href="${route(k.lib, k.path + "/" + yr + "/" + tp.name)}"><span class="ic">▸</span><b>${esc(tp.name)}</b><em>${tp.childCount != null ? plural(tp.childCount, "priečinok", "priečinky", "priečinkov") : ""}</em></a>`;
 }
+const ORGANS = [["AE2", /pedagog/i, "Pedagogická rada"], [null, /umelec/i, "Umelecká rada"], ["AD", /rada.?skoly/i, "Rada školy"],
+  ["AE1", /porady.?riad/i, "Porady riaditeľa"], ["AE5", /predmet/i, "Predmetové komisie"], ["AE6", /metodick/i, "Metodické združenia"], ["AE3", /rodic/i, "Rodičovské združenie"]];
+async function zapBox() {
+  const el = $("kZap"), A = "A_Agenda-riadenia";
+  try {
+    const kids = (await S.children("Archív", A)).filter(i => i.folder);
+    const zv = kids.find(i => /zverejn|anonym/i.test(i.name));
+    const rows = ORGANS.map(([code, re, label]) => {
+      const f = kids.find(i => (code && i.name.startsWith(code + "_")) || re.test(i.name));
+      return f ? `<a class="kl fold" href="${route("Archív", A + "/" + f.name)}"><span class="ic">${esc(info(f.name).code || "▸")}</span><b>${esc(label)}</b></a>`
+               : `<span class="kl off"><span class="ic">–</span><b>${esc(label)}</b><em>pripravuje sa</em></span>`;
+    });
+    el.querySelector(".kb").innerHTML = rows.join("") + `<h4>Na zverejnenie – bez osobných údajov</h4>` +
+      (zv ? `<a class="kl fold" href="${route("Archív", A + "/" + zv.name)}"><span class="ic">▸</span><b>Anonymizované zápisnice</b></a>`
+          : `<span class="kl off"><span class="ic">–</span><b>Anonymizované zápisnice</b><em>pripravuje sa</em></span>`);
+  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
+}
 async function home() {
   crumbs([]);
   const libs = S.libs();
@@ -360,6 +377,7 @@ async function home() {
   <div class="keys">
     <section class="box key" id="kSkvp"><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
     <section class="box key" id="kPor"><h2><span>${esc(KEY.por.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
+    <section class="box key" id="kZap"><h2><span>Zápisnice</span><small>podľa orgánov</small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
     <section class="box key wide" id="kPred"><h2><span>Platné smernice a predpisy školy</span><small>podľa čísla predpisu</small></h2><div class="kb cols"><div class="empty">Načítavam…</div></div></section>
   </div>
   <div id="secs"></div>
@@ -374,6 +392,7 @@ async function home() {
   if (S.libs().some(l => l.name === "Archív")) {
     keyBox("kSkvp", KEY.skvp, tpLink);
     keyBox("kPor", KEY.por);
+    zapBox();
   }
   (S.predpisy ? S.predpisy() : Promise.resolve([])).then(r => {
     $("kPred").querySelector(".kb").innerHTML = r.length ? r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("") : `<div class="empty">Zatiaľ žiadne predpisy s číslom.</div>`;
