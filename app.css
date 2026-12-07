@@ -143,7 +143,7 @@ body:not(.signed) .priv{display:none}
 /* úvodná stránka */
 .pendbar{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:18px;padding:10px 14px;background:var(--yel);border:1px solid var(--yelLine);border-left:6px solid var(--yelLine);text-decoration:none;color:var(--ink);font:600 15px "Open Sans",sans-serif}
 .pendbar span{color:var(--navy);text-decoration:underline;font-weight:500}
-.keys{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px;align-items:start}
 .key.wide{grid-column:1/-1}
 .key h2{background:var(--navy);color:var(--bg);border-bottom-color:var(--navy)}
 .key h2 small a{color:var(--bg)}
