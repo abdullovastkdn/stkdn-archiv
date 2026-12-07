@@ -154,7 +154,7 @@ body:not(.signed) .priv{display:none}
 .kl .ic{font:700 10px "Open Sans",sans-serif;color:var(--navy);border:1px solid var(--line);border-radius:3px;padding:1px 4px;min-width:34px;text-align:center}
 .kl b{font-weight:400;font-size:15.5px}
 .kl em{font-style:normal;font:600 13px "Open Sans",sans-serif;color:var(--navy);white-space:nowrap;font-variant-numeric:tabular-nums}
-.key:not(.wide) .kb > .kl:first-child b{font-weight:700}
+.kl.main b{font-weight:700}
 .bottom{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:34px;align-items:start}
 .recent{border:2px solid var(--navy)}
 .recent h2{background:var(--navy);color:var(--bg);font-size:18px;padding:9px 12px}
@@ -165,3 +165,4 @@ body:not(.signed) .priv{display:none}
 .kb.cols{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:1000px){.keys{grid-template-columns:1fr 1fr}.kb.cols{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){.keys,.kb.cols{grid-template-columns:1fr}}
+.key h2 small{color:light-dark(#d6e0ee,#2b3442)}

@@ -325,8 +325,10 @@ const KEY = {
 };
 const yearOf = items => items.filter(i => i.folder && /^\d{4}-\d{4}$/.test(i.name)).map(i => i.name).sort().pop();
 const prilNo = n => { const m = /príloha č\.\s*(\d+)/i.exec(n); return m ? Number(m[1]) : null; };
-function keyLink(it, label, right = "") {
-  return `${openLink(it, "kl")}<span class="ic">${esc((it.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span><b>${esc(label || it.name.replace(/\.[^.]+$/, ""))}</b>${right ? `<em>${esc(right)}</em>` : ""}</a>`;
+const cap = s => s ? s[0].toLocaleUpperCase("sk") + s.slice(1) : s;
+function keyLink(it, label, right = "", cls = "") {
+  label = cap(label || it.name.replace(/\.[^.]+$/, ""));
+  return `${openLink(it, "kl" + (cls ? " " + cls : ""))}<span class="ic">${esc((it.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span><b>${esc(label || it.name.replace(/\.[^.]+$/, ""))}</b>${right ? `<em>${esc(right)}</em>` : ""}</a>`;
 }
 async function keyBox(id, k, extra) {
   const el = $(id);
@@ -338,7 +340,7 @@ async function keyBox(id, k, extra) {
     const pril = docs.filter(d => prilNo(d.name) != null).sort((a, b) => prilNo(a.name) - prilNo(b.name));
     const rest = docs.filter(d => !main.includes(d) && !pril.includes(d)).sort((a, b) => a.name.localeCompare(b.name, "sk"));
     el.querySelector(".kb").innerHTML =
-      (main.length ? main.map(d => keyLink(d, k.title.replace(/ \(.*\)$/, "") + (yr ? " " + yr.replace("-", "/") : ""))).join("") : "") +
+      (main.length ? main.map(d => keyLink(d, k.title.replace(/ \(.*\)$/, "") + (yr ? " " + yr.replace("-", "/") : ""), "", "main")).join("") : "") +
       (pril.length ? `<h4>Prílohy</h4>` + pril.map(d => { const ds = d.name.replace(/^.*príloha č\.\s*\d+\s*/i, "").replace(/\.[^.]+$/, "").replace(/^[–-]\s*/, "").replace(/^\((.*)\)$/, "$1"); return keyLink(d, "Príloha č. " + prilNo(d.name) + (ds ? " – " + ds : "")); }).join("") : "") +
       (rest.length ? `<h4>Súvisiace dokumenty</h4>` + rest.map(d => keyLink(d, d.name.replace(/^Školský vzdelávací program\s*[–-]\s*/i, "").replace(/\.[^.]+$/, ""))).join("") : "") +
       (extra ? await extra() : "") +
