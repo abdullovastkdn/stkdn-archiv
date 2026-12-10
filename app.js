@@ -446,7 +446,6 @@ async function home() {
         const n = info(i.name);
         return `<a class="tile${conf ? " conf" : ""}" href="${route(l.name, i.name)}"><span class="code">${esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
       }).join("") || `<div class="empty">Knižnica je prázdna.</div>`;
-      if (l.name === "Archív") box.querySelector(".tiles").insertAdjacentHTML("afterbegin", `<a class="tile star" href="${route("Archív", "A_Agenda-riadenia/AC_Interne-riadiace-akty")}"><span class="code">§</span><b>Smernice a predpisy školy</b><small>A › AC Interné riadiace akty</small></a>`);
     }).catch(e => { box.querySelector(".tiles").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; });
   }
 }

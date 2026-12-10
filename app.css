@@ -393,5 +393,3 @@ body:not(.signed) #sf{display:none}
 @media (max-width:640px){#viewer{width:100vw;height:100vh;height:100dvh;border-radius:0;margin:0}#viewer .vh b{max-width:100%;flex-basis:100%}#vNew{display:none}}
 /* hlavička školy sa pri posúvaní nehýbe s obsahom */
 header.band{position:relative;top:auto}
-.tile.star{background:linear-gradient(135deg,rgba(220,230,241,.95),rgba(238,243,249,.9));box-shadow:inset 0 0 0 1.5px rgba(46,49,146,.25),var(--shadowS)}
-.tile.star .code{background:var(--grad)!important;color:#fff}
