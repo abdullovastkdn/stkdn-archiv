@@ -185,6 +185,10 @@ function liveSource(pca, account) {
       const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=id,@microsoft.graph.downloadUrl`);
       return j["@microsoft.graph.downloadUrl"];
     },
+    async preview(it) {  // zobrazenie priamo v portáli – bez samostatného prihlásenia do SharePointu
+      const j = await graph(`/drives/${it.driveId}/items/${it.id}/preview`, {method: "POST", body: {}});
+      return j.getUrl ? j.getUrl + (j.getUrl.includes("?") ? "&" : "?") + "nb=true" : null;
+    },
     async getBlob(it) {
       const u = await this.download(it);
       const r = await fetch(u); if (!r.ok) throw new Error("download " + r.status);
@@ -313,10 +317,12 @@ function fail(e) {
   view.innerHTML = `<div class="state err">${esc(msg)}</div>`;
   if (e) console.error(e);
 }
+const REG = new Map();  // dokumenty na stránke, aby ich prehliadač v portáli vedel otvoriť
 function openLink(it, cls = "") {
   // ?web=1 → SharePoint otvorí dokument v prehliadači (Word/Excel/PowerPoint pre web, prehliadač PDF) namiesto stiahnutia
   const u = it.webUrl || "", href = S.demo ? "#" : it.folder || !u ? u : /[?&]web=1/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "web=1";
-  return `<a class="${cls}" href="${esc(href)}" ${S.demo ? 'data-demo="1"' : 'target="_blank" rel="noopener noreferrer"'}>`;
+  const v = !S.demo && !it.folder && it.id && it.driveId; if (v) REG.set(it.id, it);
+  return `<a class="${cls}" href="${esc(href)}" ${S.demo ? 'data-demo="1"' : 'target="_blank" rel="noopener noreferrer"'}${v ? ` data-view="${esc(it.id)}"` : ""}>`;
 }
 function rowLine(it, right, hot) {
   const where = it.path != null ? [it.lib, ...it.path.split("/").filter(Boolean).map(s => info(s).code || info(s).title)].join(" › ") : "";
@@ -616,6 +622,47 @@ async function download(it) {
   if (S.demo) return note("V ukážke sa súbory nesťahujú – po prihlásení sa stiahne skutočný dokument.");
   try { const u = await S.download(it); if (u) location.href = u; } catch (e) { note("Súbor sa nepodarilo stiahnuť."); console.error(e); }
 }
+/* ---------- prehliadač dokumentov v portáli ---------- */
+let viewing = null;
+function viewer() {
+  let d = $("viewer"); if (d) return d;
+  d = document.createElement("dialog"); d.id = "viewer";
+  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
+  document.body.appendChild(d);
+  const close = () => { d.close(); };
+  d.addEventListener("close", () => { const f = $("vF"); f.src = "about:blank"; f.hidden = true; if (viewing?.blob) URL.revokeObjectURL(viewing.blob); viewing = null; });
+  $("vX").addEventListener("click", close);
+  $("vDl").addEventListener("click", () => viewing && download(viewing.it));
+  $("vNew").addEventListener("click", async () => {
+    if (!viewing) return; const it = viewing.it;
+    const w = window.open("", "_blank");
+    try { const b = viewing.blob || URL.createObjectURL(await S.getBlob(it)); viewing.blob = b; if (w) w.location.href = b; else location.href = b; }
+    catch (e) { if (w) w.close(); note("Dokument sa nepodarilo otvoriť."); console.error(e); }
+  });
+  return d;
+}
+async function viewDoc(it) {
+  if (!it) return;
+  const d = viewer(), f = $("vF"), st = $("vSt");
+  viewing = {it}; $("vName").textContent = it.name; st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
+  if (!d.open) d.showModal();
+  f.onload = () => { if (f.src && f.src !== "about:blank") { st.hidden = true; f.hidden = false; } };
+  const isPdf = /\.pdf$/i.test(it.name);
+  try {
+    const u = await S.preview(it); if (!u) throw new Error("no preview");
+    if (viewing?.it !== it) return;
+    f.src = u;
+  } catch (e) {
+    console.error(e);
+    try {
+      if (!isPdf) throw e;
+      const b = URL.createObjectURL(new Blob([await S.getBlob(it)], {type: "application/pdf"}));
+      if (viewing?.it !== it) return URL.revokeObjectURL(b);
+      viewing.blob = b; f.src = b;
+    } catch (e2) { st.textContent = "Dokument sa nepodarilo zobraziť. Skúste „Stiahnuť“."; return; }
+  }
+  setTimeout(() => { if (viewing?.it === it) { st.hidden = true; f.hidden = false; } }, 4000);
+}
 function note(t) {
   let n = $("note"); if (!n) { n = document.createElement("div"); n.id = "note"; n.setAttribute("role", "status");
     document.body.appendChild(n); }
@@ -655,6 +702,7 @@ async function loadDemo() {
 async function start() {
   $("sf").addEventListener("submit", e => { e.preventDefault(); const q = $("q").value.trim(); if (q) location.hash = "#/hladat/" + encodeURIComponent(q); });
   $("out").addEventListener("click", () => S?.signOut());
+  document.addEventListener("click", e => { const v = e.target.closest("a[data-view]"); if (v && S && !S.demo && !e.metaKey && !e.ctrlKey) { e.preventDefault(); viewDoc(REG.get(v.dataset.view)); } });
   document.addEventListener("click", e => { const a = e.target.closest("a[data-demo]"); if (a) { e.preventDefault(); note("V ukážke sa dokumenty neotvárajú – po prihlásení sa otvoria v prehliadači."); } });
   window.addEventListener("hashchange", router);
 
