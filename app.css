@@ -315,3 +315,25 @@ body{background:
 .pendbar{background:#fbf5dc;box-shadow:inset 0 0 0 1px #e8d98f,0 8px 20px rgba(122,106,44,.08)}
 .nx.hot{background:rgba(251,245,220,.9)}
 tr.hot td{background:rgba(251,245,220,.7)}
+
+/* ===== usporiadanie: archív v strede, veľké logo, pravidelná mriežka ===== */
+.title,body.signed .title{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}
+.hlogo{position:relative;z-index:1;width:132px;height:112px;margin:2px 0 14px;background:var(--navy);-webkit-mask:url("logo.png") center/contain no-repeat;mask:url("logo.png") center/contain no-repeat}
+.title::before{order:-1;margin-bottom:18px}
+h1{margin:0 0 8px}
+.title p{margin:0 auto;text-align:center}
+body.signed .title{padding:22px 24px 20px}
+body.signed .hlogo{width:96px;height:82px;margin:0 0 8px}
+body.signed h1{margin:0 0 4px}
+body.signed .title p{margin:0 auto;flex:none}
+h3.sec{justify-content:center;text-align:center;flex-direction:column;align-items:center;gap:6px}
+h3.sec::after{left:50%;transform:translateX(-50%)}
+h3.sec small{order:2}
+.keys{align-items:stretch}
+.bottom{align-items:stretch}
+.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.tile{min-height:96px;height:100%}
+@media (max-width:1000px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.tiles{grid-template-columns:1fr}.hlogo{width:104px;height:88px}body.signed .hlogo{width:72px;height:62px}}
+.title::before{order:3;margin:14px 0 0}
