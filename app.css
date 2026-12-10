@@ -399,3 +399,7 @@ header.band{position:relative;top:auto}
  .pred .pt{min-width:0}
  .pred .more{grid-column:1/-1;margin:0;justify-self:start}
 }
+/* logo a názov vedú na úvodnú stránku */
+a.hlogo,a.logo{display:block;cursor:pointer}
+a.home{color:inherit;text-decoration:none}
+a.hlogo:hover,a.home:hover,a.logo:hover{opacity:.85}
