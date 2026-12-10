@@ -426,6 +426,7 @@ async function home() {
       ? `${esc(plural(r.length, "platný predpis", "platné predpisy", "platných predpisov"))} · naposledy pridaný <b>${esc(last.f.pred)}</b> ${esc(last.name.replace(/\.[^.]+$/, ""))} · ďalšie voľné číslo <b>${next}/${nyr}</b>`
       : "Zatiaľ žiadne predpisy s číslom.";
     $("kPred").querySelector(".kb").innerHTML = r.length ? r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("") : `<div class="empty">Zatiaľ žiadne predpisy s číslom.</div>`;
+    $("kPred").querySelector(".kb").insertAdjacentHTML("afterend", `<a class="fopen" href="${route("Archív", "A_Agenda-riadenia/AC_Interne-riadiace-akty")}">Otvoriť priečinok AC – Interné riadiace akty (smernice) ›</a>`);
   }).catch(() => { $("kPred").querySelector(".sub").textContent = "Zoznam sa nepodarilo načítať."; $("kPred").querySelector(".kb").innerHTML = ""; });
   S.recent(12).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
    .catch(() => { $("rec").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });

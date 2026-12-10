@@ -391,3 +391,5 @@ body:not(.signed) #sf{display:none}
 #viewer .vb{flex:1;position:relative;background:#fff;-webkit-overflow-scrolling:touch;overflow:auto}
 #viewer iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 @media (max-width:640px){#viewer{width:100vw;height:100vh;height:100dvh;border-radius:0;margin:0}#viewer .vh b{max-width:100%;flex-basis:100%}#vNew{display:none}}
+/* hlavička školy sa pri posúvaní nehýbe s obsahom */
+header.band{position:relative;top:auto}
