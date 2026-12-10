@@ -352,7 +352,9 @@ async function keyBox(id, k, extra) {
       (extra ? await extra() : "") +
       (!docs.length && !extra ? `<div class="empty">Zatiaľ prázdne.</div>` : "");
     el.querySelector("h2 small").innerHTML = `<a href="${route(k.lib, path)}">otvoriť priečinok</a>`;
-  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
+    el.querySelector(".kb").insertAdjacentHTML("beforeend", `<a class="fopen" href="${route(k.lib, path)}">Otvoriť celý priečinok ›</a>`);
+    el.querySelector(".sub").textContent = (yr ? "šk. rok " + yr.replace("-", "/") + " · " : "") + plural(docs.length, "dokument", "dokumenty", "dokumentov") + (pril.length ? " · " + plural(pril.length, "príloha", "prílohy", "príloh") : "");
+  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; el.querySelector(".sub").textContent = ""; }
 }
 async function tpLink() {
   const k = KEY.tp, yr = yearOf(await S.children(k.lib, k.path)); if (!yr) return "";
@@ -379,20 +381,22 @@ async function zapBox() {
       (zv ? `<a class="kl fold" href="${route("Archív", ZAP + "/" + zv.name)}"><span class="ic">▸</span><b>Anonymizované zápisnice</b><em>${zv.childCount ? plural(zv.childCount, "položka", "položky", "položiek") : "zatiaľ prázdne"}</em></a>`
           : `<span class="kl off"><span class="ic">–</span><b>Anonymizované zápisnice</b><em>pripravuje sa</em></span>`);
     el.querySelector("h2 small").innerHTML = `<a href="${route("Archív", ZAP)}">otvoriť priečinok</a>`;
-  } catch (e) { el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 404 ? "Priečinok Zápisnice zatiaľ neexistuje." : e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
+    el.querySelector(".kb").insertAdjacentHTML("beforeend", `<a class="fopen" href="${route("Archív", ZAP)}">Otvoriť celý priečinok ›</a>`);
+    el.querySelector(".sub").textContent = org.map(f => info(f.name).title).slice(0, 3).join(" · ") + (org.length > 3 ? " a ďalšie" : "");
+  } catch (e) { el.querySelector(".sub").textContent = ""; el.querySelector(".kb").innerHTML = `<div class="empty">${e.status === 404 ? "Priečinok Zápisnice zatiaľ neexistuje." : e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; }
 }
 async function home() {
   crumbs([]);
   const libs = S.libs();
   view.innerHTML = `<div id="pend"></div>
   <div class="keys">
-    <section class="box key wide" id="kPred"><h2><span>Platné smernice a predpisy školy</span><small>podľa čísla predpisu</small></h2><div class="kb cols"><div class="empty">Načítavam…</div></div></section>
+    <details class="box key wide pred" id="kPred"><summary><span class="pi">§</span><span class="pt"><b>Smernice a predpisy školy</b><span class="sub">Načítavam…</span></span><span class="more">zobraziť všetky</span></summary><div class="kb cols"><div class="empty">Načítavam…</div></div></details>
   </div>
-  <h3 class="sec"><span>Najpoužívanejšie dokumenty</span></h3>
-  <div class="keys">
-    <section class="box key" id="kSkvp"><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
-    <section class="box key" id="kPor"><h2><span>${esc(KEY.por.title)}</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
-    <section class="box key" id="kZap"><h2><span>Zápisnice</span><small></small></h2><div class="kb"><div class="empty">Načítavam…</div></div></section>
+  <h3 class="sec"><span>Najpoužívanejšie priečinky</span></h3>
+  <div class="keys folds">
+    <details class="box key fcard" id="kSkvp"><summary><span class="fi"></span><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
+    <details class="box key fcard" id="kPor"><summary><span class="fi"></span><h2><span>${esc(KEY.por.title)}</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
+    <details class="box key fcard" id="kZap"><summary><span class="fi"></span><h2><span>Zápisnice</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
   </div>
   <div id="secs"></div>
   <div class="bottom">
@@ -409,8 +413,14 @@ async function home() {
     zapBox();
   }
   (S.predpisy ? S.predpisy() : Promise.resolve([])).then(r => {
+    const pn = d => { const m = /^(\d+)\/(\d{4})$/.exec(String(d.f.pred || "").trim()); return m ? [Number(m[2]), Number(m[1])] : [0, 0]; };
+    const last = [...r].sort((a, b) => pn(b)[0] - pn(a)[0] || pn(b)[1] - pn(a)[1])[0];
+    const nyr = last ? pn(last)[0] || YEAR : YEAR, next = Math.max(0, ...r.filter(d => pn(d)[0] === nyr).map(d => pn(d)[1])) + 1;
+    $("kPred").querySelector(".sub").innerHTML = r.length
+      ? `${esc(plural(r.length, "platný predpis", "platné predpisy", "platných predpisov"))} · naposledy pridaný <b>${esc(last.f.pred)}</b> ${esc(last.name.replace(/\.[^.]+$/, ""))} · ďalšie voľné číslo <b>${next}/${nyr}</b>`
+      : "Zatiaľ žiadne predpisy s číslom.";
     $("kPred").querySelector(".kb").innerHTML = r.length ? r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("") : `<div class="empty">Zatiaľ žiadne predpisy s číslom.</div>`;
-  }).catch(() => { $("kPred").querySelector(".kb").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });
+  }).catch(() => { $("kPred").querySelector(".sub").textContent = "Zoznam sa nepodarilo načítať."; $("kPred").querySelector(".kb").innerHTML = ""; });
   S.recent(12).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
    .catch(() => { $("rec").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });
   S.discard(YEAR).then(r => {
