@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Open+Sans:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=17">
+<link rel="stylesheet" href="app.css?v=18">
 </head>
 <body>
 <div class="ambient" aria-hidden="true"><div class="blob one"></div><div class="blob two"></div><div class="blob three"></div></div>
@@ -28,6 +28,7 @@
    <div class="hlogo" role="img" aria-label="Logo STKDN"></div>
    <h1>Archív STKDN</h1>
    <p class="priv">registratúra a archív dokumentov podľa registratúrneho plánu</p>
+   <form id="sf" class="priv" role="search"><input id="q" type="search" placeholder="Hľadať: názov, ARCH-0425, číslo spisu…" title="Hľadá v názvoch, archívnych číslach, číslach spisu aj v texte PDF" aria-label="Hľadať v archíve"><button class="btn" type="submit">Hľadať</button></form>
    <span class="demo" id="demoTag" hidden>UKÁŽKA – vymyslené údaje, nie skutočný archív</span>
   </div>
  </div>
@@ -70,7 +71,6 @@
 
  <div id="app" hidden>
   <div class="wrap bar">
-   <form id="sf" role="search"><input id="q" type="search" placeholder="Hľadať – názov, archívne číslo (ARCH-0425), číslo spisu, text v PDF…" aria-label="Hľadať v archíve"><button class="btn" type="submit">Hľadať</button></form>
    <nav class="crumbs" id="crumbs" aria-label="Kde sa nachádzate"></nav>
   </div>
   <div class="wrap" id="view"></div>
@@ -96,9 +96,9 @@
   <form method="dialog"><button class="btn">Rozumiem</button></form>
  </div>
 </dialog>
-<script src="config.js?v=17"></script>
-<script src="plan.js?v=17"></script>
+<script src="config.js?v=18"></script>
+<script src="plan.js?v=18"></script>
 <script src="msal-browser.min.js"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
