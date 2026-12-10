@@ -393,3 +393,9 @@ body:not(.signed) #sf{display:none}
 @media (max-width:640px){#viewer{width:100vw;height:100vh;height:100dvh;border-radius:0;margin:0}#viewer .vh b{max-width:100%;flex-basis:100%}#vNew{display:none}}
 /* hlavička školy sa pri posúvaní nehýbe s obsahom */
 header.band{position:relative;top:auto}
+.keys.predk{margin-top:40px}
+@media (max-width:640px){
+ .pred>summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 12px;align-items:start}
+ .pred .pt{min-width:0}
+ .pred .more{grid-column:1/-1;margin:0;justify-self:start}
+}

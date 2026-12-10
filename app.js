@@ -395,9 +395,6 @@ async function home() {
   crumbs([]);
   const libs = S.libs();
   view.innerHTML = `<div id="pend"></div>
-  <div class="keys">
-    <details class="box key wide pred" id="kPred"><summary><span class="pi">§</span><span class="pt"><b>Smernice a predpisy školy</b><span class="sub">Načítavam…</span></span><span class="more">zobraziť všetky</span></summary><div class="kb cols"><div class="empty">Načítavam…</div></div></details>
-  </div>
   <h3 class="sec"><span>Najpoužívanejšie priečinky</span></h3>
   <div class="keys folds">
     <details class="box key fcard" id="kSkvp"><summary><span class="fi"></span><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
@@ -405,6 +402,9 @@ async function home() {
     <details class="box key fcard" id="kZap"><summary><span class="fi"></span><h2><span>Zápisnice</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
   </div>
   <div id="secs"></div>
+  <div class="keys predk">
+    <details class="box key wide pred" id="kPred"><summary><span class="pi">§</span><span class="pt"><b>Smernice a predpisy školy</b><span class="sub">Načítavam…</span></span><span class="more">zobraziť všetky</span></summary><div class="kb cols"><div class="empty">Načítavam…</div></div></details>
+  </div>
   <div class="bottom">
     <section class="box recent"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
     <section class="box"><h2><span>Na vyradenie v roku ${YEAR}</span><small><a href="#/vyradenie">celý zoznam</a></small></h2><div id="vyr"><div class="empty">Načítavam…</div></div></section>
