@@ -185,6 +185,11 @@ function liveSource(pca, account) {
       const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=id,@microsoft.graph.downloadUrl`);
       return j["@microsoft.graph.downloadUrl"];
     },
+    async editUrl(it) {  // úprava v programe Word/Excel/PowerPoint pre web
+      const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=webUrl,sharepointIds`);
+      const uid = j.sharepointIds?.listItemUniqueId;
+      return {file: j.webUrl, web: uid ? `${site.webUrl}/_layouts/15/Doc.aspx?sourcedoc=${encodeURIComponent("{" + uid + "}")}&action=edit` : j.webUrl + "?web=1"};
+    },
     async preview(it) {  // zobrazenie priamo v portáli – bez samostatného prihlásenia do SharePointu
       const j = await graph(`/drives/${it.driveId}/items/${it.id}/preview`, {method: "POST", body: {}});
       return j.getUrl ? j.getUrl + (j.getUrl.includes("?") ? "&" : "?") + "nb=true" : null;
@@ -628,12 +633,23 @@ let viewing = null;
 function viewer() {
   let d = $("viewer"); if (d) return d;
   d = document.createElement("dialog"); d.id = "viewer";
-  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
+  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn sm" type="button" id="vEd" hidden>Upraviť</button><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
   document.body.appendChild(d);
   const close = () => { d.close(); };
   d.addEventListener("close", () => { const f = $("vF"); f.src = "about:blank"; f.hidden = true; if (viewing?.blob) URL.revokeObjectURL(viewing.blob); viewing = null; });
   $("vX").addEventListener("click", close);
   $("vDl").addEventListener("click", () => viewing && download(viewing.it));
+  $("vEd").addEventListener("click", async () => {
+    if (!viewing) return; const it = viewing.it, ext = (it.name.split(".").pop() || "").toLowerCase();
+    const app = {doc: "ms-word", docx: "ms-word", xls: "ms-excel", xlsx: "ms-excel", ppt: "ms-powerpoint", pptx: "ms-powerpoint"}[ext];
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const w = ios ? null : window.open("", "_blank");
+    try {
+      const u = await S.editUrl(it);
+      if (ios) location.href = `${app}:ofe|u|${u.file}`;  // na iPhone/iPade otvorí aplikáciu Word/Excel (vlastné prihlásenie)
+      else if (w) w.location.href = u.web; else location.href = u.web;
+    } catch (e) { if (w) w.close(); note("Dokument sa nepodarilo otvoriť na úpravu."); console.error(e); }
+  });
   $("vNew").addEventListener("click", async () => {
     if (!viewing) return; const it = viewing.it;
     const w = window.open("", "_blank");
@@ -645,7 +661,8 @@ function viewer() {
 async function viewDoc(it) {
   if (!it) return;
   const d = viewer(), f = $("vF"), st = $("vSt");
-  viewing = {it}; $("vName").textContent = it.name; st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
+  viewing = {it}; $("vName").textContent = it.name;
+  $("vEd").hidden = !/\.(docx?|xlsx?|pptx?)$/i.test(it.name) || /podpísan/i.test(it.f?.sig || ""); st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
   if (!d.open) d.showModal();
   f.onload = () => { if (f.src && f.src !== "about:blank") { st.hidden = true; f.hidden = false; } };
   const isPdf = /\.pdf$/i.test(it.name);
