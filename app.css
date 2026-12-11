@@ -419,3 +419,5 @@ a.hlogo:hover,a.home:hover,a.logo:hover{opacity:.85}
 
 /* hlavné číslo z EduPage + archívne číslo pod ním */
 td.num small.sub{display:block;font-size:11px;font-weight:600;color:var(--mute);margin-top:2px}
+.regchk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);cursor:pointer;white-space:nowrap}
+.regchk input{width:16px;height:16px;accent-color:var(--head)}

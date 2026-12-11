@@ -40,7 +40,7 @@ function info(name) {
 /* ---------- stĺpce v SharePointe (interné názvy) a predpony archívneho čísla ---------- */
 const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísaných PDF (portál ho nezobrazuje)
 const COLS = {sig: "Podpis", signer: "Podpisal", cs: "CisloSpisu", rok: "RokVyradenia", orig: "OriginalUlozeny", osoba: "Osoba", dat: "DatumDokumentu",
-              arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia"};
+              arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia", reg: "ZaevidovatEduPage"};
 const PREFIX = {"Archív": "ARCH", "Dôverné": "DOV"};
 
 /* ---------- zdroj údajov: Microsoft Graph ---------- */
@@ -72,7 +72,7 @@ function liveSource(pca, account) {
     const m = colMap[lib] || {};
     const g = k => m[k] ? f?.[m[k]] : undefined;
     return {cs: g("cs"), dat: g("dat"), osoba: g("osoba"), rok: g("rok"), orig: g("orig"), sig: g("sig"), signer: g("signer"),
-            arch: g("arch"), edu: g("edu"), pred: g("pred"), lehota: g("lehota")};
+            arch: g("arch"), edu: g("edu"), pred: g("pred"), lehota: g("lehota"), reg: g("reg")};
   }
   function libOfUrl(u) {
     const d = decodeURIComponent(u || "");
@@ -509,7 +509,7 @@ async function folder(lib, path) {
   const folders = items.filter(i => i.folder).sort((a, b) => a.name.localeCompare(b.name, "sk"));
   const docs = items.filter(i => !i.folder).sort((a, b) => String(b.f?.dat || b.modified).localeCompare(String(a.f?.dat || a.modified)));
   const url = await S.folderUrl(lib, path);
-  view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
+  view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<label class="regchk" title="Dokument sa nasledujúci pracovný deň ráno zaeviduje v registratúrnom denníku EduPage a doplní sa Číslo v EduPage."><input type="checkbox" id="upReg"> zaevidovať v EduPage</label><button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
   ${items.length ? `<table><thead><tr>${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
   ${folders.map(i => { const x = info(i.name); return `<tr class="fold"><td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
   ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">
@@ -523,7 +523,7 @@ async function folder(lib, path) {
   view.querySelectorAll("[data-sign]").forEach(b => b.addEventListener("click", () => signDoc(byId(b.dataset.sign), path, b)));
   view.querySelectorAll("[data-upsig]").forEach(b => b.addEventListener("click", () => pickFiles(false, fs => uploadSigned(byId(b.dataset.upsig), path, fs[0]))));
   view.querySelectorAll("[data-mark]").forEach(b => b.addEventListener("click", () => markPending(byId(b.dataset.mark), b.dataset.v === "1")));
-  $("upNew")?.addEventListener("click", () => pickFiles(true, fs => uploadNew(lib, path, fs)));
+  $("upNew")?.addEventListener("click", () => { const reg = !!$("upReg")?.checked; pickFiles(true, fs => uploadNew(lib, path, fs, reg)); });
 }
 
 /* ---------- podpisovanie KEP (Autogram) a nahrávanie ---------- */
@@ -534,7 +534,7 @@ function numCell(f) {
   return `<b title="Archívne číslo">${esc(f.arch || "")}</b>`;
 }
 function extra(f) {
-  const x = [f.edu && f.arch && `Archívne číslo: <b>${esc(f.arch)}</b>`, f.pred && `Číslo predpisu: <b>${esc(f.pred)}</b>`, f.lehota && `Znak hodnoty a lehota: <b>${esc(f.lehota)}</b>`].filter(Boolean);
+  const x = [f.reg && !f.edu && `<span class="k y">čaká na zaevidovanie v EduPage</span>`, f.edu && f.arch && `Archívne číslo: <b>${esc(f.arch)}</b>`, f.pred && `Číslo predpisu: <b>${esc(f.pred)}</b>`, f.lehota && `Znak hodnoty a lehota: <b>${esc(f.lehota)}</b>`].filter(Boolean);
   return x.length ? `<small class="xm">${x.join(" · ")}</small>` : "";
 }
 function sigBadge(f) {
@@ -625,12 +625,13 @@ async function uploadSigned(it, path, file) {
     note("✓ Podpísaný dokument je uložený."); router(); return true;
   } catch (e) { console.error(e); note("Nahrávanie sa nepodarilo."); }
 }
-async function uploadNew(lib, path, files) {
+async function uploadNew(lib, path, files, reg = false) {
   if (S.demo) return note("V ukážke sa nenahráva.");
   try {
     const nums = [];
-    for (const [k, f] of files.entries()) { note(`Nahrávam ${k + 1}/${files.length}: ${f.name}`); const up = await S.upload(lib, path, f.name, f); if (up?.arch) nums.push(up.arch); }
-    note(nums.length ? `✓ Nahrané. Archívne číslo: ${nums.join(", ")}` : "✓ Nahrané."); router();
+    for (const [k, f] of files.entries()) { note(`Nahrávam ${k + 1}/${files.length}: ${f.name}`); const up = await S.upload(lib, path, f.name, f); if (up?.arch) nums.push(up.arch);
+      if (reg && up?.id) await S.setFields(lib, up.parentReference?.driveId, up.id, {reg: true}).catch(e => console.error("[archiv] zaevidovať", e)); }
+    note((nums.length ? `✓ Nahrané. Archívne číslo: ${nums.join(", ")}` : "✓ Nahrané.") + (reg ? " Zaeviduje sa v EduPage nasledujúci pracovný deň ráno." : "")); router();
   } catch (e) { console.error(e); note(e.status === 403 ? "Do tohto priečinka nemáte právo nahrávať." : "Nahrávanie sa nepodarilo."); }
 }
 async function markPending(it, on) {
