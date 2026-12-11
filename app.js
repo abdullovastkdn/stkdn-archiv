@@ -249,6 +249,16 @@ function liveSource(pca, account) {
       try { up.arch = await this.assignArch(lib, up.parentReference?.driveId || l.id, up.id); } catch (e) { console.error("[archiv] archívne číslo", e); }
       return up;
     },
+    async parentPath(it) {
+      const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=parentReference`);
+      return decodeURIComponent(String(j.parentReference?.path || "").replace(/^.*?root:\/?/, ""));
+    },
+    async curVersion(it) { const j = await graph(`/drives/${it.driveId}/items/${it.id}/versions?$select=id`); return j.value?.[0]?.id; },
+    async restoreVersion(it, ver) { await graph(`/drives/${it.driveId}/items/${it.id}/versions/${encodeURIComponent(ver)}/restoreVersion`, {method: "POST"}); },
+    async putContent(it, blob) {
+      const r = await fetch(`${G}/drives/${it.driveId}/items/${it.id}/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": blob.type || "application/octet-stream"}, body: blob});
+      if (!r.ok) throw new Error("upload " + r.status); return r.json();
+    },
     async setFields(lib, driveId, itemId, vals) {
       const m = colMap[lib] || {}, body = {};
       for (const [k, v] of Object.entries(vals)) if (m[k]) body[m[k]] = v;
@@ -548,7 +558,7 @@ async function signDoc(it, path, btn) {
     await S.setFields(it.lib, up.parentReference.driveId, up.id, {sig: "Podpísané KEP", signer: cnOf(j.signedBy)});
     if (!isPdf) await S.setFields(it.lib, it.driveId, it.id, {sig: null}).catch(() => {});
     note("✓ Dokument je podpísaný a uložený.");
-    router();
+    router(); return true;
   } catch (e) { console.error(e); note("Podpisovanie sa nepodarilo: " + (e.message || e)); }
   finally { btn.disabled = false; }
 }
@@ -561,7 +571,7 @@ async function uploadSigned(it, path, file) {
     const up = await S.upload(it.lib, path, bothPdf ? it.name : file.name, file);
     await S.setFields(it.lib, up.parentReference.driveId, up.id, {sig: "Podpísané KEP"});
     if (up.id !== it.id) await S.setFields(it.lib, it.driveId, it.id, {sig: null}).catch(() => {});
-    note("✓ Podpísaný dokument je uložený."); router();
+    note("✓ Podpísaný dokument je uložený."); router(); return true;
   } catch (e) { console.error(e); note("Nahrávanie sa nepodarilo."); }
 }
 async function uploadNew(lib, path, files) {
@@ -629,7 +639,86 @@ async function download(it) {
   try { const u = await S.download(it); if (u) location.href = u; } catch (e) { note("Súbor sa nepodarilo stiahnuť."); console.error(e); }
 }
 /* ---------- prehliadač dokumentov v portáli ---------- */
-let viewing = null;
+let viewing = null, ME = "";
+// Kto smie upravovať dokumenty už podpísané KEP (po potvrdení; podpis tým stráca platnosť).
+const SIGNED_EDITORS = ["abdullova@stkdn.sk", "valeria.zilova@stkdn.sk", "dusan.nebyla@stkdn.sk"];
+const isOffice = n => /\.(docx?|xlsx?|pptx?)$/i.test(n);
+const isSigned = it => /podpísan/i.test(it?.f?.sig || "");
+function confirmUnsign(it) {
+  return new Promise(ok => {
+    const d = document.createElement("dialog"); d.id = "unsign";
+    const pdf = /\.pdf$/i.test(it.name);
+    d.innerHTML = `<form method="dialog"><h3>Upraviť podpísaný dokument?</h3>
+      <p><b>${esc(it.name)}</b> je podpísaný kvalifikovaným elektronickým podpisom${it.f?.signer ? " (" + esc(it.f.signer) + ")" : ""}.</p>
+      <ul><li>Po zmene <b>podpis prestane platiť</b>.</li>
+      <li>Dokument sa vráti do stavu <b>„Čaká na podpis“</b> a treba ho podpísať znova.</li>
+      <li>Podpísaná verzia ostáva uložená v histórii verzií SharePointu.</li>
+      ${pdf ? "<li>Podpísané PDF sa nedá upravovať priamo – nahráte opravenú verziu súboru, ktorá ho nahradí.</li>" : ""}</ul>
+      <label class="chk"><input type="checkbox" id="uOk"> Rozumiem, podpis po úprave stratí platnosť.</label>
+      <div class="row"><button class="btn ghost sm" value="no">Zrušiť</button><button class="btn sm" value="yes" id="uGo" disabled>Pokračovať</button></div></form>`;
+    document.body.appendChild(d);
+    d.querySelector("#uOk").addEventListener("change", e => d.querySelector("#uGo").disabled = !e.target.checked);
+    d.addEventListener("close", () => { const v = d.returnValue === "yes"; d.remove(); ok(v); });
+    d.showModal();
+  });
+}
+/* Upravený podpísaný dokument treba znova podpísať – okno sa nedá zavrieť inak. */
+const RS = "stkdn-resign";
+const resignGet = () => { try { return JSON.parse(localStorage.getItem(RS) || "null"); } catch { return null; } };
+async function resignStart(it) {
+  const p = {id: it.id, driveId: it.driveId, lib: it.lib, name: it.name, signer: it.f?.signer || "", ver: null, by: ME};
+  try { p.ver = await S.curVersion(it); } catch (e) { console.error(e); }
+  localStorage.setItem(RS, JSON.stringify(p));
+}
+addEventListener("beforeunload", e => { if (resignGet()) { e.preventDefault(); e.returnValue = ""; } });
+function openEditor(it) {  // volať priamo z kliknutia (inak prehliadač zablokuje nové okno)
+  const ext = (it.name.split(".").pop() || "").toLowerCase();
+  const app = {doc: "ms-word", docx: "ms-word", xls: "ms-excel", xlsx: "ms-excel", ppt: "ms-powerpoint", pptx: "ms-powerpoint"}[ext];
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const w = ios ? null : window.open("", "_blank");
+  S.editUrl(it).then(u => {
+    if (ios) location.href = `${app}:ofe|u|${u.file}`;  // na iPhone/iPade otvorí aplikáciu Word/Excel (vlastné prihlásenie)
+    else if (w) w.location.href = u.web; else note("Povoľte otváranie nových okien pre tento portál.");
+  }).catch(e => { if (w) w.close(); note("Dokument sa nepodarilo otvoriť na úpravu."); console.error(e); });
+}
+function mustSign() {
+  const p = resignGet(); if (!p || (p.by && ME && p.by !== ME)) return;
+  if ($("resign")) return;
+  const it = {id: p.id, driveId: p.driveId, lib: p.lib, name: p.name, f: {sig: "Čaká na podpis"}};
+  const d = document.createElement("dialog"); d.id = "resign"; d.className = "unsign";
+  d.innerHTML = `<h3>Dokument bol upravený – podpíšte ho</h3>
+    <p><b>${esc(p.name)}</b> bol podpísaný a teraz ste ho otvorili na úpravu. Pôvodný podpis už neplatí.</p>
+    <p>Toto okno sa zatvorí až vtedy, keď dokument znova podpíšete alebo vrátite pôvodnú podpísanú verziu.</p>
+    <div class="col">${isOffice(p.name) ? `<button class="btn" type="button" id="rEdit">1. Otvoriť dokument na úpravu</button>` : `<button class="btn" type="button" id="rRep">1. Nahrať opravenú verziu (.${esc(p.name.split(".").pop())})</button>`}
+    <button class="btn" type="button" id="rSign">2. Podpísať KEP (Autogram)</button>
+    <button class="btn ghost" type="button" id="rUp">Nahrať podpísaný súbor</button>
+    ${p.ver ? `<button class="btn ghost" type="button" id="rBack">Vrátiť pôvodnú podpísanú verziu</button>` : ""}</div>
+    <p class="small">Úpravy vo Worde/Exceli sa ukladajú automaticky – pred podpisom zatvorte okno s dokumentom.</p>`;
+  document.body.appendChild(d);
+  d.addEventListener("cancel", e => e.preventDefault());  // Esc nezatvorí
+  const done = () => { localStorage.removeItem(RS); d.close(); d.remove(); router(); };
+  let path = null; const getPath = async () => path ??= await S.parentPath(it);
+  d.querySelector("#rEdit")?.addEventListener("click", () => openEditor(it));
+  d.querySelector("#rRep")?.addEventListener("click", () => pickFiles(false, async fs => {
+    const ext = (p.name.split(".").pop() || "").toLowerCase();
+    if ((fs[0].name.split(".").pop() || "").toLowerCase() !== ext) return note(`Vyberte súbor rovnakého typu (.${ext}).`);
+    try { note("Nahrávam opravenú verziu…"); await S.putContent(it, fs[0]); note("✓ Opravená verzia je uložená – teraz ju podpíšte."); }
+    catch (x) { console.error(x); note("Nahrávanie sa nepodarilo."); }
+  }));
+  d.querySelector("#rSign").addEventListener("click", async e => { const btn = e.currentTarget; try { if (await signDoc(it, await getPath(), btn)) done(); } catch (x) { console.error(x); note("Podpisovanie sa nepodarilo."); } });
+  d.querySelector("#rUp").addEventListener("click", () => pickFiles(false, async fs => { try { if (await uploadSigned(it, await getPath(), fs[0])) done(); } catch (x) { console.error(x); } }));
+  d.querySelector("#rBack")?.addEventListener("click", async e => {
+    const btn = e.currentTarget; btn.disabled = true;
+    try { await S.restoreVersion(it, p.ver); await S.setFields(it.lib, it.driveId, it.id, {sig: "Podpísané KEP", signer: p.signer || null});
+      note("✓ Vrátená pôvodná podpísaná verzia."); done(); }
+    catch (x) { console.error(x); note("Pôvodnú verziu sa nepodarilo vrátiť."); btn.disabled = false; }
+  });
+  d.showModal();
+}
+async function unsign(it) {
+  await S.setFields(it.lib, it.driveId, it.id, {sig: "Čaká na podpis", signer: null});
+  if (it.f) { it.f.sig = "Čaká na podpis"; it.f.signer = null; }
+}
 function viewer() {
   let d = $("viewer"); if (d) return d;
   d = document.createElement("dialog"); d.id = "viewer";
@@ -641,14 +730,13 @@ function viewer() {
   $("vDl").addEventListener("click", () => viewing && download(viewing.it));
   $("vEd").addEventListener("click", async () => {
     if (!viewing) return; const it = viewing.it, ext = (it.name.split(".").pop() || "").toLowerCase();
-    const app = {doc: "ms-word", docx: "ms-word", xls: "ms-excel", xlsx: "ms-excel", ppt: "ms-powerpoint", pptx: "ms-powerpoint"}[ext];
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const w = ios ? null : window.open("", "_blank");
-    try {
-      const u = await S.editUrl(it);
-      if (ios) location.href = `${app}:ofe|u|${u.file}`;  // na iPhone/iPade otvorí aplikáciu Word/Excel (vlastné prihlásenie)
-      else if (w) w.location.href = u.web; else location.href = u.web;
-    } catch (e) { if (w) w.close(); note("Dokument sa nepodarilo otvoriť na úpravu."); console.error(e); }
+    if (isSigned(it)) {
+      if (S.demo) return note("V ukážke sa neukladá.");
+      if (!await confirmUnsign(it)) return;
+      try { await resignStart(it); await unsign(it); } catch (e) { console.error(e); localStorage.removeItem(RS); return note("Nepodarilo sa zrušiť stav podpisu."); }
+      d.close(); mustSign(); return;
+    }
+    openEditor(it);
   });
   $("vNew").addEventListener("click", async () => {
     if (!viewing) return; const it = viewing.it;
@@ -662,7 +750,8 @@ async function viewDoc(it) {
   if (!it) return;
   const d = viewer(), f = $("vF"), st = $("vSt");
   viewing = {it}; $("vName").textContent = it.name;
-  $("vEd").hidden = !/\.(docx?|xlsx?|pptx?)$/i.test(it.name) || /podpísan/i.test(it.f?.sig || ""); st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
+  $("vEd").hidden = isSigned(it) ? !SIGNED_EDITORS.includes(ME) : !isOffice(it.name);
+  $("vEd").textContent = isSigned(it) ? "Upraviť podpísaný…" : "Upraviť"; st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
   if (!d.open) d.showModal();
   f.onload = () => { if (f.src && f.src !== "about:blank") { st.hidden = true; f.hidden = false; } };
   const isPdf = /\.pdf$/i.test(it.name);
@@ -684,6 +773,7 @@ async function viewDoc(it) {
 function note(t) {
   let n = $("note"); if (!n) { n = document.createElement("div"); n.id = "note"; n.setAttribute("role", "status");
     document.body.appendChild(n); }
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body; if (n.parentNode !== host) host.appendChild(n);
   n.textContent = t; n.hidden = false; clearTimeout(n._t); n._t = setTimeout(() => n.hidden = true, 3500);
 }
 
@@ -704,7 +794,8 @@ async function enter(src) {
   $("gate").hidden = true; $("app").hidden = false;
   loading("Pripájam sa k archívu…");
   try {
-    const me = await S.init();
+    const me = await S.init(); ME = (me.upn || "").toLowerCase();
+    setTimeout(mustSign, 1500);
     $("whoName").textContent = me.name + (me.upn ? " · " + me.upn : "");
     $("who").hidden = false; $("demoTag").hidden = !S.demo;
   } catch (e) { return fail(e); }

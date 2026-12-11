@@ -403,3 +403,16 @@ header.band{position:relative;top:auto}
 a.hlogo,a.logo{display:block;cursor:pointer}
 a.home{color:inherit;text-decoration:none}
 a.hlogo:hover,a.home:hover,a.logo:hover{opacity:.85}
+/* potvrdenie úpravy podpísaného dokumentu */
+#unsign{max-width:min(520px,calc(100vw - 24px));border:0;border-radius:18px;padding:22px 24px;background:#fff;box-shadow:0 20px 60px rgba(31,78,121,.25);color:#1f2a3a}
+#unsign::backdrop{background:rgba(20,30,60,.35)}
+#unsign h3{margin:0 0 10px;color:#1F4E79;font-size:1.15rem}
+#unsign ul{margin:10px 0 14px;padding-left:20px;line-height:1.5}
+#unsign .chk{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;background:#EEF3F9;border-radius:10px;cursor:pointer}
+#unsign .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#unsign button[disabled]{opacity:.45;cursor:not-allowed}
+#resign{max-width:min(520px,calc(100vw - 24px));border:0;border-radius:18px;padding:22px 24px;background:#fff;box-shadow:0 20px 60px rgba(31,78,121,.3);color:#1f2a3a}
+#resign::backdrop{background:rgba(20,30,60,.55)}
+#resign h3{margin:0 0 10px;color:#1F4E79;font-size:1.15rem}
+#resign .col{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+#resign .small{font-size:.85rem;color:#5a6577;margin:0}
