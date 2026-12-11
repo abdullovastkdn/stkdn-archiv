@@ -510,11 +510,11 @@ async function folder(lib, path) {
   const docs = items.filter(i => !i.folder).sort((a, b) => String(b.f?.dat || b.modified).localeCompare(String(a.f?.dat || a.modified)));
   const url = await S.folderUrl(lib, path);
   view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
-  ${items.length ? `<table><thead><tr>${docs.length ? "<th>Názov</th><th>Archívne číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
+  ${items.length ? `<table><thead><tr>${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
   ${folders.map(i => { const x = info(i.name); return `<tr class="fold"><td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
   ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">
     <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small>${extra(f)}</td>
-    <td class="num" data-l="Archívne číslo"><b>${esc(f.arch || "")}</b></td><td class="num" data-l="Značka a školský rok">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
+    <td class="num" data-l="Číslo">${numCell(f)}</td><td class="num" data-l="Značka a školský rok">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
     <td class="num" data-l="Vyradiť v r.">${esc(f.rok || "")}${hot ? ' <span class="k y">na vyradenie</span>' : ""}</td><td data-l="Originál">${esc(f.orig || "")}</td>
     <td class="ac">${actions(i)}</td></tr>`; }).join("")}
   </tbody></table>` : `<div class="state">Priečinok je zatiaľ prázdny.</div>`}`;
@@ -528,8 +528,13 @@ async function folder(lib, path) {
 
 /* ---------- podpisovanie KEP (Autogram) a nahrávanie ---------- */
 const AG = "http://localhost:37200";
+/* hlavné číslo: STKDN/… z EduPage, ak ho dokument má; inak archívne číslo ARCH-/DOV- */
+function numCell(f) {
+  if (f.edu) return `<b title="Číslo v EduPage (registratúrny denník)">${esc(f.edu)}</b>${f.arch ? `<small class="sub" title="Archívne číslo">${esc(f.arch)}</small>` : ""}`;
+  return `<b title="Archívne číslo">${esc(f.arch || "")}</b>`;
+}
 function extra(f) {
-  const x = [f.edu && `Číslo v EduPage: <b>${esc(f.edu)}</b>`, f.pred && `Číslo predpisu: <b>${esc(f.pred)}</b>`, f.lehota && `Znak hodnoty a lehota: <b>${esc(f.lehota)}</b>`].filter(Boolean);
+  const x = [f.edu && f.arch && `Archívne číslo: <b>${esc(f.arch)}</b>`, f.pred && `Číslo predpisu: <b>${esc(f.pred)}</b>`, f.lehota && `Znak hodnoty a lehota: <b>${esc(f.lehota)}</b>`].filter(Boolean);
   return x.length ? `<small class="xm">${x.join(" · ")}</small>` : "";
 }
 function sigBadge(f) {
@@ -661,7 +666,7 @@ async function search(q) {
   ${r.length ? `<table><thead><tr><th>Názov</th><th>Kde je uložený</th><th>Upravené</th></tr></thead><tbody>${r.map(i => {
     const where = [i.lib, ...(i.path || "").split("/").filter(Boolean).map(s => info(s).code || info(s).title)].join(" › ");
     const link = i.folder ? `<a href="${route(i.lib, (i.path ? i.path + "/" : "") + i.name)}"><span class="ic">▸</span>` : openLink(i) + `<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>`;
-    return `<tr${i.folder ? ' class="fold"' : ""}><td class="nm">${link}${esc(i.folder ? info(i.name).title : i.name)}</a>${i.f?.arch ? ` <span class="k c">${esc(i.f.arch)}</span>` : ""}${i.f ? extra(i.f) : ""}${i.snippet ? `<small>${snip(i.snippet)}</small>` : ""}</td>
+    return `<tr${i.folder ? ' class="fold"' : ""}><td class="nm">${link}${esc(i.folder ? info(i.name).title : i.name)}</a>${i.f?.edu || i.f?.arch ? ` <span class="k c">${esc(i.f.edu || i.f.arch)}</span>` : ""}${i.f ? extra(i.f) : ""}${i.snippet ? `<small>${snip(i.snippet)}</small>` : ""}</td>
       <td data-l="Kde"><a href="${route(i.lib, i.path || "")}">${esc(where)}</a></td><td class="num" data-l="Upravené">${esc(i.modified ? fmtD(i.modified) : "")}</td></tr>`;
   }).join("")}</tbody></table>` : `<div class="state">Nič sa nenašlo. Skúste iné slovo alebo číslo (napr. ARCH-0425, STKDN/1/2026, 11/2026). Nové dokumenty sa do hľadania dostanú zvyčajne do 15 minút.</div>`}`;
 }

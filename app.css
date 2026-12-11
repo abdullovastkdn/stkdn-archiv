@@ -416,3 +416,6 @@ a.hlogo:hover,a.home:hover,a.logo:hover{opacity:.85}
 #resign h3{margin:0 0 10px;color:#1F4E79;font-size:1.15rem}
 #resign .col{display:flex;flex-direction:column;gap:8px;margin:14px 0}
 #resign .small{font-size:.85rem;color:#5a6577;margin:0}
+
+/* hlavné číslo z EduPage + archívne číslo pod ním */
+td.num small.sub{display:block;font-size:11px;font-weight:600;color:var(--mute);margin-top:2px}
