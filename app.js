@@ -306,7 +306,8 @@ function liveSource(pca, account) {
       }
       return out;
     },
-    async signOut() { await pca.logoutRedirect({account, postLogoutRedirectUri: location.href.split("#")[0]}); }
+    /* odhlásenie len z portálu na tomto zariadení; konto Microsoft zostane prihlásené, ďalší vstup je na jedno kliknutie */
+    async signOut() { await pca.logoutRedirect({account, postLogoutRedirectUri: location.href.split("#")[0], onRedirectNavigate: () => false}); location.reload(); }
   };
 }
 
@@ -887,23 +888,39 @@ async function start() {
   window.addEventListener("hashchange", router);
 
   let pca = null;
+  const ls = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }};
+  const HINT = "stkdnLoginHint";
+  const go = acc => { pca.setActiveAccount(acc); if (acc.username) ls.set(HINT, acc.username); ss.set("stkdnDemo", null); return enter(liveSource(pca, acc)); };
   if (C.clientId) {
     pca = new msal.PublicClientApplication({
       auth: {clientId: C.clientId, authority: "https://login.microsoftonline.com/" + (C.tenantId || "organizations"), redirectUri: new URL("redirect.html", location.href).href},
-      cache: {cacheLocation: "sessionStorage"}
+      /* localStorage: prihlásenie platí vo všetkých kartách a po zatvorení prehliadača (ak si používateľ zvolil „Zostať prihlásený“) */
+      cache: {cacheLocation: "localStorage"}
     });
     try {
       await pca.initialize();
       const res = await pca.handleRedirectPromise();
-      const acc = res?.account || pca.getAllAccounts()[0];
-      if (acc) { pca.setActiveAccount(acc); ss.set("stkdnDemo", null); return enter(liveSource(pca, acc)); }
+      const accs = pca.getAllAccounts(); const hint = ls.get(HINT);
+      const acc = res?.account || accs.find(a => a.username === hint) || accs[0];
+      if (acc) return go(acc);
     } catch (e) { $("err").textContent = "Prihlásenie sa nepodarilo. Skúste to znova."; $("err").hidden = false; console.error(e); }
   }
   if (!C.clientId) return loadDemo(); /* ukážka iba bez nastaveného clientId (lokálny vývoj) */
   $("gate").hidden = false;
+  const hint = ls.get(HINT);
+  if (hint && $("signin")) $("signin").title = "Prihlásiť ako " + hint;
+  /* tiché prihlásenie podľa posledného konta na pozadí (v Safari môže zlyhať – potom stačí jedno kliknutie) */
+  if (pca && hint && !ss.get("stkdnSilentTried")) {
+    ss.set("stkdnSilentTried", "1");
+    pca.ssoSilent({scopes: C.scopes, loginHint: hint}).then(r => { if (r?.account && !S) { $("gate").hidden = true; go(r.account); } })
+      .catch(e => console.info("ssoSilent:", e?.errorCode || e));
+  }
   $("signin").addEventListener("click", () => {
     if (!pca) { $("err").textContent = "Prihlásenie začne fungovať po registrácii aplikácie v Microsoft Entra. Zatiaľ si pozrite ukážku."; $("err").hidden = false; return; }
-    pca.loginRedirect({scopes: C.scopes, prompt: "select_account", redirectStartPage: location.href});
+    /* známe konto → bez výberu konta (Microsoft ho rovno prihlási); inak výber konta */
+    const h = ls.get(HINT);
+    pca.loginRedirect(h ? {scopes: C.scopes, loginHint: h, redirectStartPage: location.href}
+                        : {scopes: C.scopes, prompt: "select_account", redirectStartPage: location.href});
   });
 }
 start();
