@@ -249,6 +249,18 @@ function liveSource(pca, account) {
       try { up.arch = await this.assignArch(lib, up.parentReference?.driveId || l.id, up.id); } catch (e) { console.error("[archiv] archívne číslo", e); }
       return up;
     },
+    async sibling(it, ext) {  // rovnomenný súbor s inou príponou v tom istom priečinku (napr. Word k PDF)
+      const base = it.name.replace(/\.[^.]+$/, "");
+      for (const e of [].concat(ext)) {
+        try { const j = await graph(`/drives/${it.driveId}/items/${it.parentId}:/${encodeURIComponent(base + "." + e)}?$select=id,name,parentReference`);
+          if (j?.id) return {id: j.id, name: j.name, driveId: j.parentReference?.driveId || it.driveId, parentId: it.parentId, lib: it.lib, f: {}}; } catch {}
+      }
+      return null;
+    },
+    async pdfOf(it) {  // Word → PDF (prevod robí Microsoft 365)
+      const r = await fetch(`${G}/drives/${it.driveId}/items/${it.id}/content?format=pdf`, {headers: {Authorization: "Bearer " + await token()}});
+      if (!r.ok) throw new Error("pdf " + r.status); return r.blob();
+    },
     async parentPath(it) {
       const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=parentReference`);
       return decodeURIComponent(String(j.parentReference?.path || "").replace(/^.*?root:\/?/, ""));
@@ -536,6 +548,25 @@ async function ensureAutogram() {
   $("agHelp").showModal();
   return false;
 }
+async function signFromWord(src, pdf, btn) {  // Word → PDF → KEP (PAdES), nahradí PDF novou verziou
+  btn.disabled = true;
+  try {
+    if (!await ensureAutogram()) return false;
+    note("Prevádzam Word do PDF…");
+    const blob = await S.pdfOf(src);
+    note("Podpíšte dokument v okne Autogramu (občiansky preukaz + BOK)…");
+    const r = await fetch(AG + "/sign", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+      document: {filename: pdf.name, content: await b64of(blob)}, parameters: {level: "PAdES_BASELINE_B"}, payloadMimeType: "application/pdf;base64"})});
+    if (r.status === 204) { note("Podpisovanie bolo zrušené."); return false; }
+    if (!r.ok) { let m = ""; try { m = (await r.json()).message || ""; } catch {} throw new Error("Autogram " + r.status + " " + m); }
+    const j = await r.json();
+    note("Ukladám podpísané PDF…");
+    await S.putContent(pdf, blobOf(j.content, "application/pdf"));
+    await S.setFields(pdf.lib, pdf.driveId, pdf.id, {sig: "Podpísané KEP", signer: cnOf(j.signedBy)});
+    note("✓ PDF je podpísané a uložené ako nová verzia."); return true;
+  } catch (e) { console.error(e); note("Podpisovanie sa nepodarilo: " + (e.message || e)); return false; }
+  finally { btn.disabled = false; }
+}
 async function signDoc(it, path, btn) {
   if (!it) return;
   if (S.demo) return note("V ukážke sa nepodpisuje – po prihlásení sa dokument podpíše cez Autogram a občiansky preukaz.");
@@ -644,7 +675,7 @@ let viewing = null, ME = "";
 const SIGNED_EDITORS = ["abdullova@stkdn.sk", "valeria.zilova@stkdn.sk", "dusan.nebyla@stkdn.sk"];
 const isOffice = n => /\.(docx?|xlsx?|pptx?)$/i.test(n);
 const isSigned = it => /podpísan/i.test(it?.f?.sig || "");
-function confirmUnsign(it) {
+function confirmUnsign(it, src) {
   return new Promise(ok => {
     const d = document.createElement("dialog"); d.id = "unsign";
     const pdf = /\.pdf$/i.test(it.name);
@@ -653,7 +684,7 @@ function confirmUnsign(it) {
       <ul><li>Po zmene <b>podpis prestane platiť</b>.</li>
       <li>Dokument sa vráti do stavu <b>„Čaká na podpis“</b> a treba ho podpísať znova.</li>
       <li>Podpísaná verzia ostáva uložená v histórii verzií SharePointu.</li>
-      ${pdf ? "<li>Podpísané PDF sa nedá upravovať priamo – nahráte opravenú verziu súboru, ktorá ho nahradí.</li>" : ""}</ul>
+      ${pdf ? (src ? `<li>Upravuje sa Word <b>${esc(src.name)}</b>; pri podpise sa z neho vytvorí nové PDF, ktoré nahradí to staré.</li>` : "<li>Podpísané PDF sa nedá upravovať priamo a Word s rovnakým názvom v priečinku nie je – nahráte opravenú verziu PDF.</li>") : ""}</ul>
       <label class="chk"><input type="checkbox" id="uOk"> Rozumiem, podpis po úprave stratí platnosť.</label>
       <div class="row"><button class="btn ghost sm" value="no">Zrušiť</button><button class="btn sm" value="yes" id="uGo" disabled>Pokračovať</button></div></form>`;
     document.body.appendChild(d);
@@ -665,8 +696,9 @@ function confirmUnsign(it) {
 /* Upravený podpísaný dokument treba znova podpísať – okno sa nedá zavrieť inak. */
 const RS = "stkdn-resign";
 const resignGet = () => { try { return JSON.parse(localStorage.getItem(RS) || "null"); } catch { return null; } };
-async function resignStart(it) {
-  const p = {id: it.id, driveId: it.driveId, lib: it.lib, name: it.name, signer: it.f?.signer || "", ver: null, by: ME};
+async function resignStart(it, src) {
+  const p = {id: it.id, driveId: it.driveId, parentId: it.parentId, lib: it.lib, name: it.name, signer: it.f?.signer || "", ver: null, by: ME,
+             src: src ? {id: src.id, name: src.name, driveId: src.driveId, lib: src.lib} : null};
   try { p.ver = await S.curVersion(it); } catch (e) { console.error(e); }
   localStorage.setItem(RS, JSON.stringify(p));
 }
@@ -684,13 +716,14 @@ function openEditor(it) {  // volať priamo z kliknutia (inak prehliadač zablok
 function mustSign() {
   const p = resignGet(); if (!p || (p.by && ME && p.by !== ME)) return;
   if ($("resign")) return;
-  const it = {id: p.id, driveId: p.driveId, lib: p.lib, name: p.name, f: {sig: "Čaká na podpis"}};
+  const it = {id: p.id, driveId: p.driveId, parentId: p.parentId, lib: p.lib, name: p.name, f: {sig: "Čaká na podpis"}};
+  const src = p.src ? {...p.src, f: {}} : null;
   const d = document.createElement("dialog"); d.id = "resign"; d.className = "unsign";
   d.innerHTML = `<h3>Dokument bol upravený – podpíšte ho</h3>
     <p><b>${esc(p.name)}</b> bol podpísaný a teraz ste ho otvorili na úpravu. Pôvodný podpis už neplatí.</p>
     <p>Toto okno sa zatvorí až vtedy, keď dokument znova podpíšete alebo vrátite pôvodnú podpísanú verziu.</p>
-    <div class="col">${isOffice(p.name) ? `<button class="btn" type="button" id="rEdit">1. Otvoriť dokument na úpravu</button>` : `<button class="btn" type="button" id="rRep">1. Nahrať opravenú verziu (.${esc(p.name.split(".").pop())})</button>`}
-    <button class="btn" type="button" id="rSign">2. Podpísať KEP (Autogram)</button>
+    <div class="col">${src ? `<button class="btn" type="button" id="rEdit">1. Otvoriť Word na úpravu</button>` : isOffice(p.name) ? `<button class="btn" type="button" id="rEdit">1. Otvoriť dokument na úpravu</button>` : `<button class="btn" type="button" id="rRep">1. Nahrať opravenú verziu (.${esc(p.name.split(".").pop())})</button>`}
+    <button class="btn" type="button" id="rSign">2. Podpísať KEP (Autogram)${src ? " – Word sa prevedie do PDF" : ""}</button>
     <button class="btn ghost" type="button" id="rUp">Nahrať podpísaný súbor</button>
     ${p.ver ? `<button class="btn ghost" type="button" id="rBack">Vrátiť pôvodnú podpísanú verziu</button>` : ""}</div>
     <p class="small">Úpravy vo Worde/Exceli sa ukladajú automaticky – pred podpisom zatvorte okno s dokumentom.</p>`;
@@ -698,14 +731,14 @@ function mustSign() {
   d.addEventListener("cancel", e => e.preventDefault());  // Esc nezatvorí
   const done = () => { localStorage.removeItem(RS); d.close(); d.remove(); router(); };
   let path = null; const getPath = async () => path ??= await S.parentPath(it);
-  d.querySelector("#rEdit")?.addEventListener("click", () => openEditor(it));
+  d.querySelector("#rEdit")?.addEventListener("click", () => openEditor(src || it));
   d.querySelector("#rRep")?.addEventListener("click", () => pickFiles(false, async fs => {
     const ext = (p.name.split(".").pop() || "").toLowerCase();
     if ((fs[0].name.split(".").pop() || "").toLowerCase() !== ext) return note(`Vyberte súbor rovnakého typu (.${ext}).`);
     try { note("Nahrávam opravenú verziu…"); await S.putContent(it, fs[0]); note("✓ Opravená verzia je uložená – teraz ju podpíšte."); }
     catch (x) { console.error(x); note("Nahrávanie sa nepodarilo."); }
   }));
-  d.querySelector("#rSign").addEventListener("click", async e => { const btn = e.currentTarget; try { if (await signDoc(it, await getPath(), btn)) done(); } catch (x) { console.error(x); note("Podpisovanie sa nepodarilo."); } });
+  d.querySelector("#rSign").addEventListener("click", async e => { const btn = e.currentTarget; try { if (src ? await signFromWord(src, it, btn) : await signDoc(it, await getPath(), btn)) done(); } catch (x) { console.error(x); note("Podpisovanie sa nepodarilo."); } });
   d.querySelector("#rUp").addEventListener("click", () => pickFiles(false, async fs => { try { if (await uploadSigned(it, await getPath(), fs[0])) done(); } catch (x) { console.error(x); } }));
   d.querySelector("#rBack")?.addEventListener("click", async e => {
     const btn = e.currentTarget; btn.disabled = true;
@@ -722,20 +755,27 @@ async function unsign(it) {
 function viewer() {
   let d = $("viewer"); if (d) return d;
   d = document.createElement("dialog"); d.id = "viewer";
-  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn sm" type="button" id="vEd" hidden>Upraviť</button><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
+  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn sm" type="button" id="vEd" hidden>Upraviť</button><button class="btn ghost sm" type="button" id="vPdf" hidden>Aktualizovať PDF z Wordu</button><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
   document.body.appendChild(d);
   const close = () => { d.close(); };
   d.addEventListener("close", () => { const f = $("vF"); f.src = "about:blank"; f.hidden = true; if (viewing?.blob) URL.revokeObjectURL(viewing.blob); viewing = null; });
   $("vX").addEventListener("click", close);
   $("vDl").addEventListener("click", () => viewing && download(viewing.it));
+  $("vPdf").addEventListener("click", async e => {
+    if (!viewing?.src) return; const it = viewing.it, btn = e.currentTarget; btn.disabled = true;
+    try { note("Prevádzam Word do PDF…"); await S.putContent(it, await S.pdfOf(viewing.src)); note("✓ PDF je aktualizované podľa Wordu."); viewDoc(it); }
+    catch (x) { console.error(x); note("PDF sa nepodarilo aktualizovať."); } finally { btn.disabled = false; }
+  });
   $("vEd").addEventListener("click", async () => {
     if (!viewing) return; const it = viewing.it, ext = (it.name.split(".").pop() || "").toLowerCase();
     if (isSigned(it)) {
       if (S.demo) return note("V ukážke sa neukladá.");
-      if (!await confirmUnsign(it)) return;
-      try { await resignStart(it); await unsign(it); } catch (e) { console.error(e); localStorage.removeItem(RS); return note("Nepodarilo sa zrušiť stav podpisu."); }
+      const src = isOffice(it.name) ? null : viewing.src;
+      if (!await confirmUnsign(it, src)) return;
+      try { await resignStart(it, src); await unsign(it); } catch (e) { console.error(e); localStorage.removeItem(RS); return note("Nepodarilo sa zrušiť stav podpisu."); }
       d.close(); mustSign(); return;
     }
+    if (!isOffice(it.name) && viewing.src) { openEditor(viewing.src); $("vPdf").hidden = false; return note("Po úprave Wordu stlačte „Aktualizovať PDF“."); }
     openEditor(it);
   });
   $("vNew").addEventListener("click", async () => {
@@ -751,7 +791,12 @@ async function viewDoc(it) {
   const d = viewer(), f = $("vF"), st = $("vSt");
   viewing = {it}; $("vName").textContent = it.name;
   $("vEd").hidden = isSigned(it) ? !SIGNED_EDITORS.includes(ME) : !isOffice(it.name);
-  $("vEd").textContent = isSigned(it) ? "Upraviť podpísaný…" : "Upraviť"; st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
+  $("vEd").textContent = isSigned(it) ? "Upraviť podpísaný…" : "Upraviť"; $("vPdf").hidden = true;
+  if (/\.pdf$/i.test(it.name) && !S.demo && it.parentId) S.sibling(it, ["docx", "doc"]).then(src => {
+    if (viewing?.it !== it || !src) return; viewing.src = src;
+    if (!isSigned(it)) { $("vEd").hidden = false; $("vEd").textContent = "Upraviť (Word)"; }
+  }).catch(() => {});
+  st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
   if (!d.open) d.showModal();
   f.onload = () => { if (f.src && f.src !== "about:blank") { st.hidden = true; f.hidden = false; } };
   const isPdf = /\.pdf$/i.test(it.name);
