@@ -38,6 +38,7 @@ function info(name) {
 }
 
 /* ---------- stĺpce v SharePointe (interné názvy) a predpony archívneho čísla ---------- */
+const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísaných PDF (portál ho nezobrazuje)
 const COLS = {sig: "Podpis", signer: "Podpisal", cs: "CisloSpisu", rok: "RokVyradenia", orig: "OriginalUlozeny", osoba: "Osoba", dat: "DatumDokumentu",
               arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia"};
 const PREFIX = {"Archív": "ARCH", "Dôverné": "DOV"};
@@ -127,7 +128,7 @@ function liveSource(pca, account) {
       const l = libs.find(x => x.name === lib); if (!l) throw Object.assign(new Error("nolib"), {status: 404});
       const base = path ? `/drives/${l.id}/root:/${encPath(path)}:/children` : `/drives/${l.id}/root/children`;
       const items = await all(base + "?$top=500&$expand=listItem($expand=fields)");
-      return items.map(it => toItem(lib, it));
+      return items.filter(it => !it.name.startsWith("_")).map(it => toItem(lib, it));  // "_Pracovne-Word" = skryté pracovné kópie
     },
     async folderUrl(lib, path) {
       const l = libs.find(x => x.name === lib);
@@ -146,7 +147,7 @@ function liveSource(pca, account) {
         const r = h.resource, p = parentOfUrl(r.webUrl), l = libs.find(x => x.id === r.parentReference?.driveId);
         return {id: r.id, driveId: r.parentReference?.driveId, name: r.name, folder: !!r.folder, webUrl: r.webUrl, modified: r.lastModifiedDateTime,
                 snippet: h.summary || "", lib: p?.lib || l?.name, path: p?.path || ""};
-      }).filter(x => x.lib);
+      }).filter(x => x.lib && !String(x.path).startsWith(WORK));
     },
     async recent(n) {
       let r = [];
@@ -160,6 +161,7 @@ function liveSource(pca, account) {
             const p = parentOfRef(i.fields?.FileRef, i.driveItem.webUrl);
             r.push({id: i.driveItem.id, driveId: i.driveItem.parentReference?.driveId, name: i.driveItem.name, webUrl: i.driveItem.webUrl,
                     modified: i.driveItem.lastModifiedDateTime, lib: l.name, path: p?.path || ""});
+            if (r[r.length - 1].path.startsWith(WORK)) r.pop();
           }
         }
       }
@@ -251,11 +253,23 @@ function liveSource(pca, account) {
     },
     async sibling(it, ext) {  // rovnomenný súbor s inou príponou v tom istom priečinku (napr. Word k PDF)
       const base = it.name.replace(/\.[^.]+$/, "");
+      let path = null; try { path = await this.parentPath(it); } catch {}
       for (const e of [].concat(ext)) {
-        try { const j = await graph(`/drives/${it.driveId}/items/${it.parentId}:/${encodeURIComponent(base + "." + e)}?$select=id,name,parentReference`);
-          if (j?.id) return {id: j.id, name: j.name, driveId: j.parentReference?.driveId || it.driveId, parentId: it.parentId, lib: it.lib, f: {}}; } catch {}
+        const tries = [`/drives/${it.driveId}/items/${it.parentId}:/${encodeURIComponent(base + "." + e)}`];
+        if (path !== null) tries.push(`/drives/${it.driveId}/root:/${encPath([WORK, path, base + "." + e].filter(Boolean).join("/"))}`);
+        for (const t of tries) {
+          try { const j = await graph(t + "?$select=id,name,parentReference");
+            if (j?.id) return {id: j.id, name: j.name, driveId: j.parentReference?.driveId || it.driveId, parentId: j.parentReference?.id, lib: it.lib, f: {}}; } catch {}
+        }
       }
       return null;
+    },
+    async putWork(it, file) {  // uloží Word ako skrytú pracovnú kópiu k PDF (bez archívneho čísla)
+      const path = await this.parentPath(it), base = it.name.replace(/\.[^.]+$/, ""), ext = (file.name.split(".").pop() || "docx").toLowerCase();
+      const p = encPath([WORK, path, base + "." + ext].filter(Boolean).join("/"));
+      const r = await fetch(`${G}/drives/${it.driveId}/root:/${p}:/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": file.type || "application/octet-stream"}, body: file});
+      if (!r.ok) throw new Error("upload " + r.status); const j = await r.json();
+      return {id: j.id, name: j.name, driveId: j.parentReference?.driveId || it.driveId, parentId: j.parentReference?.id, lib: it.lib, f: {}};
     },
     async pdfOf(it) {  // Word → PDF (prevod robí Microsoft 365)
       const r = await fetch(`${G}/drives/${it.driveId}/items/${it.id}/content?format=pdf`, {headers: {Authorization: "Bearer " + await token()}});
@@ -678,14 +692,17 @@ const isSigned = it => /podpísan/i.test(it?.f?.sig || "");
 function confirmUnsign(it, src) {
   return new Promise(ok => {
     const d = document.createElement("dialog"); d.id = "unsign";
-    const pdf = /\.pdf$/i.test(it.name);
+    const pdf = !isOffice(it.name);
     d.innerHTML = `<form method="dialog"><h3>Upraviť podpísaný dokument?</h3>
       <p><b>${esc(it.name)}</b> je podpísaný kvalifikovaným elektronickým podpisom${it.f?.signer ? " (" + esc(it.f.signer) + ")" : ""}.</p>
-      <ul><li>Po zmene <b>podpis prestane platiť</b>.</li>
+      ${pdf ? `<ul><li>Upravuje sa ${src ? `pracovná verzia vo Worde` : `pracovná verzia vo Worde – najprv ju jednorazovo nahráte (PDF otvorte vo Worde a uložte ako .docx)`}.</li>
+      <li>Podpísané PDF <b>ostáva platné</b>, kým novú verziu nepodpíšete.</li>
+      <li>Po podpise nové PDF <b>nahradí</b> staré – v archíve zostane jeden dokument, staré PDF ostane len v histórii verzií.</li>
+      <li>Kým nepodpíšete, portál nedovolí odísť.</li></ul>`
+      : `<ul><li>Po zmene <b>podpis prestane platiť</b>.</li>
       <li>Dokument sa vráti do stavu <b>„Čaká na podpis“</b> a treba ho podpísať znova.</li>
-      <li>Podpísaná verzia ostáva uložená v histórii verzií SharePointu.</li>
-      ${pdf ? (src ? `<li>Upravuje sa Word <b>${esc(src.name)}</b>; pri podpise sa z neho vytvorí nové PDF, ktoré nahradí to staré.</li>` : "<li>Podpísané PDF sa nedá upravovať priamo a Word s rovnakým názvom v priečinku nie je – nahráte opravenú verziu PDF.</li>") : ""}</ul>
-      <label class="chk"><input type="checkbox" id="uOk"> Rozumiem, podpis po úprave stratí platnosť.</label>
+      <li>Podpísaná verzia ostáva uložená v histórii verzií SharePointu.</li></ul>`}
+      <label class="chk"><input type="checkbox" id="uOk"> Rozumiem, upravený dokument treba znova podpísať.</label>
       <div class="row"><button class="btn ghost sm" value="no">Zrušiť</button><button class="btn sm" value="yes" id="uGo" disabled>Pokračovať</button></div></form>`;
     document.body.appendChild(d);
     d.querySelector("#uOk").addEventListener("change", e => d.querySelector("#uGo").disabled = !e.target.checked);
@@ -700,6 +717,7 @@ async function resignStart(it, src) {
   const p = {id: it.id, driveId: it.driveId, parentId: it.parentId, lib: it.lib, name: it.name, signer: it.f?.signer || "", ver: null, by: ME,
              src: src ? {id: src.id, name: src.name, driveId: src.driveId, lib: src.lib} : null};
   try { p.ver = await S.curVersion(it); } catch (e) { console.error(e); }
+  if (src) try { p.srcVer = await S.curVersion(src); } catch (e) { console.error(e); }
   localStorage.setItem(RS, JSON.stringify(p));
 }
 addEventListener("beforeunload", e => { if (resignGet()) { e.preventDefault(); e.returnValue = ""; } });
@@ -716,14 +734,23 @@ function openEditor(it) {  // volať priamo z kliknutia (inak prehliadač zablok
 function mustSign() {
   const p = resignGet(); if (!p || (p.by && ME && p.by !== ME)) return;
   if ($("resign")) return;
-  const it = {id: p.id, driveId: p.driveId, parentId: p.parentId, lib: p.lib, name: p.name, f: {sig: "Čaká na podpis"}};
-  const src = p.src ? {...p.src, f: {}} : null;
-  const d = document.createElement("dialog"); d.id = "resign"; d.className = "unsign";
-  d.innerHTML = `<h3>Dokument bol upravený – podpíšte ho</h3>
+  const it = {id: p.id, driveId: p.driveId, parentId: p.parentId, lib: p.lib, name: p.name, f: {}};
+  const src = p.src ? {...p.src, f: {}} : null, pdf = !isOffice(p.name);
+  const d = document.createElement("dialog"); d.id = "resign";
+  d.innerHTML = pdf ? `<h3>Úprava podpísaného PDF</h3>
+    <p><b>${esc(p.name)}</b> – pôvodné podpísané PDF ostáva platné, kým novú verziu nepodpíšete. Po podpise ho nové PDF nahradí.</p>
+    <p>Toto okno sa zatvorí až po podpise, alebo keď úpravu zrušíte.</p>
+    <div class="col">${src ? `<button class="btn" type="button" id="rEdit">1. Otvoriť Word na úpravu</button>
+      <button class="btn" type="button" id="rSign">2. Podpísať KEP – Word sa prevedie do PDF a nahradí staré</button>`
+      : `<button class="btn" type="button" id="rWord">1. Nahrať Word verziu tohto dokumentu (.docx)</button>`}
+    <button class="btn ghost" type="button" id="rUp">Nahrať už podpísané PDF</button>
+    <button class="btn ghost" type="button" id="rBack">Zrušiť úpravu (ostane pôvodné podpísané PDF)</button></div>
+    <p class="small">${src ? "Word ukladá zmeny automaticky – pred podpisom zatvorte okno s Wordom." : "Word verziu získate tak, že PDF otvoríte vo Worde (Súbor › Otvoriť) a uložíte ako .docx. Stačí to raz, potom sa dokument upravuje už len cez portál."}</p>`
+  : `<h3>Dokument bol upravený – podpíšte ho</h3>
     <p><b>${esc(p.name)}</b> bol podpísaný a teraz ste ho otvorili na úpravu. Pôvodný podpis už neplatí.</p>
     <p>Toto okno sa zatvorí až vtedy, keď dokument znova podpíšete alebo vrátite pôvodnú podpísanú verziu.</p>
-    <div class="col">${src ? `<button class="btn" type="button" id="rEdit">1. Otvoriť Word na úpravu</button>` : isOffice(p.name) ? `<button class="btn" type="button" id="rEdit">1. Otvoriť dokument na úpravu</button>` : `<button class="btn" type="button" id="rRep">1. Nahrať opravenú verziu (.${esc(p.name.split(".").pop())})</button>`}
-    <button class="btn" type="button" id="rSign">2. Podpísať KEP (Autogram)${src ? " – Word sa prevedie do PDF" : ""}</button>
+    <div class="col"><button class="btn" type="button" id="rEdit">1. Otvoriť dokument na úpravu</button>
+    <button class="btn" type="button" id="rSign">2. Podpísať KEP (Autogram)</button>
     <button class="btn ghost" type="button" id="rUp">Nahrať podpísaný súbor</button>
     ${p.ver ? `<button class="btn ghost" type="button" id="rBack">Vrátiť pôvodnú podpísanú verziu</button>` : ""}</div>
     <p class="small">Úpravy vo Worde/Exceli sa ukladajú automaticky – pred podpisom zatvorte okno s dokumentom.</p>`;
@@ -732,19 +759,22 @@ function mustSign() {
   const done = () => { localStorage.removeItem(RS); d.close(); d.remove(); router(); };
   let path = null; const getPath = async () => path ??= await S.parentPath(it);
   d.querySelector("#rEdit")?.addEventListener("click", () => openEditor(src || it));
-  d.querySelector("#rRep")?.addEventListener("click", () => pickFiles(false, async fs => {
-    const ext = (p.name.split(".").pop() || "").toLowerCase();
-    if ((fs[0].name.split(".").pop() || "").toLowerCase() !== ext) return note(`Vyberte súbor rovnakého typu (.${ext}).`);
-    try { note("Nahrávam opravenú verziu…"); await S.putContent(it, fs[0]); note("✓ Opravená verzia je uložená – teraz ju podpíšte."); }
-    catch (x) { console.error(x); note("Nahrávanie sa nepodarilo."); }
+  d.querySelector("#rWord")?.addEventListener("click", () => pickFiles(false, async fs => {
+    if (!/\.docx?$/i.test(fs[0].name)) return note("Vyberte súbor Word (.docx).");
+    try { note("Ukladám Word verziu…"); const w = await S.putWork(it, fs[0]);
+      p.src = {id: w.id, name: w.name, driveId: w.driveId, lib: w.lib}; p.srcVer = null; localStorage.setItem(RS, JSON.stringify(p));
+      d.close(); d.remove(); mustSign(); note("✓ Word verzia je uložená – môžete ju upraviť."); }
+    catch (x) { console.error(x); note("Word verziu sa nepodarilo uložiť."); }
   }));
-  d.querySelector("#rSign").addEventListener("click", async e => { const btn = e.currentTarget; try { if (src ? await signFromWord(src, it, btn) : await signDoc(it, await getPath(), btn)) done(); } catch (x) { console.error(x); note("Podpisovanie sa nepodarilo."); } });
+  d.querySelector("#rSign")?.addEventListener("click", async e => { const btn = e.currentTarget; try { if (src ? await signFromWord(src, it, btn) : await signDoc(it, await getPath(), btn)) done(); } catch (x) { console.error(x); note("Podpisovanie sa nepodarilo."); } });
   d.querySelector("#rUp").addEventListener("click", () => pickFiles(false, async fs => { try { if (await uploadSigned(it, await getPath(), fs[0])) done(); } catch (x) { console.error(x); } }));
   d.querySelector("#rBack")?.addEventListener("click", async e => {
     const btn = e.currentTarget; btn.disabled = true;
-    try { await S.restoreVersion(it, p.ver); await S.setFields(it.lib, it.driveId, it.id, {sig: "Podpísané KEP", signer: p.signer || null});
-      note("✓ Vrátená pôvodná podpísaná verzia."); done(); }
-    catch (x) { console.error(x); note("Pôvodnú verziu sa nepodarilo vrátiť."); btn.disabled = false; }
+    try {
+      if (pdf) { if (src && p.srcVer) await S.restoreVersion(src, p.srcVer).catch(x => console.warn(x)); note("Úprava zrušená – platí pôvodné podpísané PDF."); }
+      else { await S.restoreVersion(it, p.ver); await S.setFields(it.lib, it.driveId, it.id, {sig: "Podpísané KEP", signer: p.signer || null}); note("✓ Vrátená pôvodná podpísaná verzia."); }
+      done();
+    } catch (x) { console.error(x); note("Pôvodnú verziu sa nepodarilo vrátiť."); btn.disabled = false; }
   });
   d.showModal();
 }
@@ -770,9 +800,9 @@ function viewer() {
     if (!viewing) return; const it = viewing.it, ext = (it.name.split(".").pop() || "").toLowerCase();
     if (isSigned(it)) {
       if (S.demo) return note("V ukážke sa neukladá.");
-      const src = isOffice(it.name) ? null : viewing.src;
+      const src = isOffice(it.name) ? null : (viewing.src ?? await S.sibling(it, ["docx", "doc"]).catch(() => null));
       if (!await confirmUnsign(it, src)) return;
-      try { await resignStart(it, src); await unsign(it); } catch (e) { console.error(e); localStorage.removeItem(RS); return note("Nepodarilo sa zrušiť stav podpisu."); }
+      try { await resignStart(it, src); if (isOffice(it.name)) await unsign(it); } catch (e) { console.error(e); localStorage.removeItem(RS); return note("Nepodarilo sa zrušiť stav podpisu."); }
       d.close(); mustSign(); return;
     }
     if (!isOffice(it.name) && viewing.src) { openEditor(viewing.src); $("vPdf").hidden = false; return note("Po úprave Wordu stlačte „Aktualizovať PDF“."); }
