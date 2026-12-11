@@ -721,14 +721,10 @@ async function resignStart(it, src) {
   localStorage.setItem(RS, JSON.stringify(p));
 }
 addEventListener("beforeunload", e => { if (resignGet()) { e.preventDefault(); e.returnValue = ""; } });
-function openEditor(it) {  // volať priamo z kliknutia (inak prehliadač zablokuje nové okno)
-  const ext = (it.name.split(".").pop() || "").toLowerCase();
-  const app = {doc: "ms-word", docx: "ms-word", xls: "ms-excel", xlsx: "ms-excel", ppt: "ms-powerpoint", pptx: "ms-powerpoint"}[ext];
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const w = ios ? null : window.open("", "_blank");
+function openEditor(it) {  // volať priamo z kliknutia (inak prehliadač zablokuje nové okno); všade Word/Excel pre web
+  const w = window.open("", "_blank");
   S.editUrl(it).then(u => {
-    if (ios) location.href = `${app}:ofe|u|${u.file}`;  // na iPhone/iPade otvorí aplikáciu Word/Excel (vlastné prihlásenie)
-    else if (w) w.location.href = u.web; else note("Povoľte otváranie nových okien pre tento portál.");
+    if (w) w.location.href = u.web; else location.href = u.web;
   }).catch(e => { if (w) w.close(); note("Dokument sa nepodarilo otvoriť na úpravu."); console.error(e); });
 }
 function mustSign() {
