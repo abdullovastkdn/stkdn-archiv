@@ -184,8 +184,10 @@ function liveSource(pca, account) {
       return out.sort((a, b) => a.rok - b.rok || String(a.name).localeCompare(b.name, "sk"));
     },
     async download(it) {
-      const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=id,@microsoft.graph.downloadUrl`);
-      return j["@microsoft.graph.downloadUrl"];
+      // pozor: "$select=@microsoft.graph.downloadUrl" Graph ignoruje – správne je content.downloadUrl
+      const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=id,content.downloadUrl`);
+      const u = j["@microsoft.graph.downloadUrl"]; if (!u) throw new Error("no downloadUrl");
+      return u;
     },
     async editUrl(it) {  // úprava v programe Word/Excel/PowerPoint pre web
       const j = await graph(`/drives/${it.driveId}/items/${it.id}?$select=webUrl,sharepointIds`);
@@ -688,7 +690,13 @@ async function discardPage() {
 async function download(it) {
   if (!it) return;
   if (S.demo) return note("V ukážke sa súbory nesťahujú – po prihlásení sa stiahne skutočný dokument.");
-  try { const u = await S.download(it); if (u) location.href = u; } catch (e) { note("Súbor sa nepodarilo stiahnuť."); console.error(e); }
+  note("Sťahujem…");
+  try {
+    const b = URL.createObjectURL(await S.getBlob(it)), a = document.createElement("a");
+    a.href = b; a.download = it.name || "dokument"; a.rel = "noopener"; a.style.display = "none";
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(b), 60000); note("✓ Stiahnuté: " + (it.name || ""));
+  } catch (e) { console.error(e); note("Súbor sa nepodarilo stiahnuť."); }
 }
 /* ---------- prehliadač dokumentov v portáli ---------- */
 let viewing = null, ME = "";
