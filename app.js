@@ -687,9 +687,24 @@ async function discardPage() {
   }).join("")}</tbody></table>` : `<div class="state">V roku ${YEAR} nie je čo vyradiť.</div>`}`;
 }
 
-async function download(it) {
+function pickFormat(name) {  // malé okno „Čo chcete stiahnuť?“
+  return new Promise(res => {
+    const d = document.createElement("dialog"); d.className = "pick";
+    d.innerHTML = `<p><b>Čo chcete stiahnuť?</b></p><p class="small">${esc(name.replace(/\.pdf$/i, ""))}</p>
+      <div class="row"><button class="btn sm" type="button" data-f="pdf">PDF na tlač</button><button class="btn sm" type="button" data-f="xlsx">Excel na úpravu</button><button class="btn ghost sm" type="button" data-f="">Zrušiť</button></div>`;
+    let v = ""; d.querySelectorAll("[data-f]").forEach(b => b.addEventListener("click", () => { v = b.dataset.f; d.close(); }));
+    d.addEventListener("close", () => { d.remove(); res(v); });
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).appendChild(d); d.showModal();
+  });
+}
+async function download(it, plain) {
   if (!it) return;
   if (S.demo) return note("V ukážke sa súbory nesťahujú – po prihlásení sa stiahne skutočný dokument.");
+  if (!plain && /\.pdf$/i.test(it.name) && it.parentId) {  // tematický plán: vybrať PDF alebo Excel
+    let xl = viewing?.it === it ? viewing.xl : null;
+    if (!xl) { try { if (/Tematick/i.test(await S.parentPath(it))) xl = await S.sibling(it, ["xlsx", "xls"]); } catch {} }
+    if (xl) { const c = await pickFormat(it.name); if (!c) return; return download(c === "xlsx" ? xl : it, true); }
+  }
   note("Sťahujem…");
   try {
     const b = URL.createObjectURL(await S.getBlob(it)), a = document.createElement("a");
@@ -809,6 +824,7 @@ function viewer() {
   });
   $("vEd").addEventListener("click", async () => {
     if (!viewing) return; const it = viewing.it, ext = (it.name.split(".").pop() || "").toLowerCase();
+    if (viewing.xl) { openEditor(viewing.xl); return note("PDF tematického plánu sa tvorí z EduPage – Excel slúži na úpravy a import."); }
     if (isSigned(it)) {
       if (S.demo) return note("V ukážke sa neukladá.");
       const src = isOffice(it.name) ? null : (viewing.src ?? await S.sibling(it, ["docx", "doc"]).catch(() => null));
@@ -833,9 +849,12 @@ async function viewDoc(it) {
   viewing = {it}; $("vName").textContent = it.name;
   $("vEd").hidden = isSigned(it) ? !SIGNED_EDITORS.includes(ME) : !isOffice(it.name);
   $("vEd").textContent = isSigned(it) ? "Upraviť podpísaný…" : "Upraviť"; $("vPdf").hidden = true;
-  if (/\.pdf$/i.test(it.name) && !S.demo && it.parentId) S.sibling(it, ["docx", "doc"]).then(src => {
-    if (viewing?.it !== it || !src) return; viewing.src = src;
-    if (!isSigned(it)) { $("vEd").hidden = false; $("vEd").textContent = "Upraviť (Word)"; }
+  if (/\.pdf$/i.test(it.name) && !S.demo && it.parentId) S.sibling(it, ["docx", "doc"]).then(async src => {
+    if (viewing?.it !== it) return;
+    if (src) { viewing.src = src; if (!isSigned(it)) { $("vEd").hidden = false; $("vEd").textContent = "Upraviť (Word)"; } return; }
+    const xl = await S.sibling(it, ["xlsx", "xls"]).catch(() => null);  // tematické plány: Excel na úpravu je v skrytom priečinku
+    if (viewing?.it !== it || !xl) return; viewing.xl = xl;
+    $("vEd").hidden = false; $("vEd").textContent = "Upraviť (Excel)";
   }).catch(() => {});
   st.textContent = "Otváram dokument…"; st.hidden = false; f.hidden = true;
   if (!d.open) d.showModal();
