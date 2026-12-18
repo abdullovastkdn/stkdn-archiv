@@ -422,3 +422,23 @@ td.num small.sub{display:block;font-size:11px;font-weight:600;color:var(--mute);
 .regchk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);cursor:pointer;white-space:nowrap}
 .regchk input{width:16px;height:16px;accent-color:var(--head)}
 dialog.pick{width:min(380px,calc(100vw - 32px));padding:22px 24px}dialog.pick p{margin:0 0 4px}dialog.pick .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+
+/* výber viacerých súborov → stiahnuť ako ZIP */
+th.ck,td.ck{width:34px;padding-right:0;text-align:center}
+td.ck{vertical-align:top;padding-top:13px}
+.ck input{width:18px;height:18px;accent-color:#2E3192;cursor:pointer;margin:0}
+tr.sel td{background:rgba(220,230,241,.65)}
+#selbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;
+  background:rgba(255,255,255,.96);border-radius:999px;padding:8px 10px 8px 20px;box-shadow:0 14px 40px rgba(31,78,121,.25),inset 0 0 0 1px rgba(46,49,146,.12);max-width:calc(100vw - 20px);font-size:14px;animation:rise .25s ease both}
+#selbar[hidden]{display:none}
+#selbar small{color:var(--mute)}
+#selbar .btn[disabled]{opacity:.7;cursor:progress}
+body.hassel #note{bottom:84px}
+body.hassel main,body.hassel #view{padding-bottom:70px}
+@media (max-width:640px){
+  td.ck{float:left;width:auto;padding:4px 0 0 14px}
+  th.ck{display:none}
+  #selbar{left:10px;right:10px;transform:none;border-radius:22px;padding:10px 12px;bottom:10px;gap:8px}
+  #selN{flex-basis:100%;text-align:center}
+  body.hassel #note{bottom:120px}
+}

@@ -512,9 +512,9 @@ async function folder(lib, path) {
   const docs = items.filter(i => !i.folder).sort((a, b) => String(b.f?.dat || b.modified).localeCompare(String(a.f?.dat || a.modified)));
   const url = await S.folderUrl(lib, path);
   view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<label class="regchk" title="Dokument sa nasledujúci pracovný deň ráno zaeviduje v registratúrnom denníku EduPage a doplní sa Číslo v EduPage."><input type="checkbox" id="upReg"> zaevidovať v EduPage</label><button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
-  ${items.length ? `<table><thead><tr>${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
-  ${folders.map(i => { const x = info(i.name); return `<tr class="fold"><td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
-  ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">
+  ${items.length ? `<table class="selt"><thead><tr>${docs.length ? `<th class="ck"><input type="checkbox" id="selAll" title="Označiť všetky dokumenty v priečinku" aria-label="Označiť všetky"></th>` : ""}${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
+  ${folders.map(i => { const x = info(i.name); return `<tr class="fold">${docs.length ? '<td class="ck"></td>' : ""}<td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
+  ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">${ckCell(i)}
     <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small>${extra(f)}</td>
     <td class="num" data-l="Číslo">${numCell(f)}</td><td class="num" data-l="Značka a školský rok">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
     <td class="num" data-l="Vyradiť v r.">${esc(f.rok || "")}${hot ? ' <span class="k y">na vyradenie</span>' : ""}</td><td data-l="Originál">${esc(f.orig || "")}</td>
@@ -525,6 +525,7 @@ async function folder(lib, path) {
   view.querySelectorAll("[data-sign]").forEach(b => b.addEventListener("click", () => signDoc(byId(b.dataset.sign), path, b)));
   view.querySelectorAll("[data-upsig]").forEach(b => b.addEventListener("click", () => pickFiles(false, fs => uploadSigned(byId(b.dataset.upsig), path, fs[0]))));
   view.querySelectorAll("[data-mark]").forEach(b => b.addEventListener("click", () => markPending(byId(b.dataset.mark), b.dataset.v === "1")));
+  bindSel(docs);
   $("upNew")?.addEventListener("click", () => { const reg = !!$("upReg")?.checked; pickFiles(true, fs => uploadNew(lib, path, fs, reg)); });
 }
 
@@ -666,12 +667,13 @@ async function search(q) {
   } catch (e) { return fail(e); }
   const snip = s => esc(s).replace(/&lt;c0&gt;/g, "<mark class=\"hl\">").replace(/&lt;\/c0&gt;/g, "</mark>").replace(/&lt;ddd\/&gt;/g, " … ");
   view.innerHTML = `<div class="fh"><h2>Výsledky hľadania</h2><div class="meta"><span class="k">${plural(r.length, "výsledok", "výsledky", "výsledkov")}</span></div></div>
-  ${r.length ? `<table><thead><tr><th>Názov</th><th>Kde je uložený</th><th>Upravené</th></tr></thead><tbody>${r.map(i => {
+  ${r.length ? `<table class="selt"><thead><tr><th class="ck"><input type="checkbox" id="selAll" title="Označiť všetky nájdené dokumenty" aria-label="Označiť všetky"></th><th>Názov</th><th>Kde je uložený</th><th>Upravené</th></tr></thead><tbody>${r.map(i => {
     const where = [i.lib, ...(i.path || "").split("/").filter(Boolean).map(s => info(s).code || info(s).title)].join(" › ");
     const link = i.folder ? `<a href="${route(i.lib, (i.path ? i.path + "/" : "") + i.name)}"><span class="ic">▸</span>` : openLink(i) + `<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>`;
-    return `<tr${i.folder ? ' class="fold"' : ""}><td class="nm">${link}${esc(i.folder ? info(i.name).title : i.name)}</a>${i.f?.edu || i.f?.arch ? ` <span class="k c">${esc(i.f.edu || i.f.arch)}</span>` : ""}${i.f ? extra(i.f) : ""}${i.snippet ? `<small>${snip(i.snippet)}</small>` : ""}</td>
+    return `<tr${i.folder ? ' class="fold"' : ""}>${i.folder ? '<td class="ck"></td>' : ckCell(i)}<td class="nm">${link}${esc(i.folder ? info(i.name).title : i.name)}</a>${i.f?.edu || i.f?.arch ? ` <span class="k c">${esc(i.f.edu || i.f.arch)}</span>` : ""}${i.f ? extra(i.f) : ""}${i.snippet ? `<small>${snip(i.snippet)}</small>` : ""}</td>
       <td data-l="Kde"><a href="${route(i.lib, i.path || "")}">${esc(where)}</a></td><td class="num" data-l="Upravené">${esc(i.modified ? fmtD(i.modified) : "")}</td></tr>`;
   }).join("")}</tbody></table>` : `<div class="state">Nič sa nenašlo. Skúste iné slovo alebo číslo (napr. ARCH-0425, STKDN/1/2026, 11/2026). Nové dokumenty sa do hľadania dostanú zvyčajne do 15 minút.</div>`}`;
+  bindSel(r.filter(i => !i.folder));
 }
 
 async function discardPage() {
@@ -712,6 +714,79 @@ async function download(it, plain) {
     ([...document.querySelectorAll("dialog[open]")].pop() || document.body).appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(b), 60000); note("✓ Stiahnuté: " + (it.name || ""));
   } catch (e) { console.error(e); note("Súbor sa nepodarilo stiahnuť."); }
+}
+/* ---------- výber viacerých súborov a stiahnutie jedným ZIP ---------- */
+// Výber ostáva aj pri prechode do iného priečinka alebo hľadania (napr. tematické plány z viacerých ročníkov),
+// kým ho nezrušíte alebo nezatvoríte stránku.
+const SEL = new Map();
+const ckCell = i => `<td class="ck"><input type="checkbox" data-sel="${esc(i.id)}"${SEL.has(i.id) ? " checked" : ""} aria-label="Označiť ${esc(i.name)}"></td>`;
+function bindSel(list) {
+  const byId = new Map(list.map(i => [i.id, i])), boxes = [...view.querySelectorAll("[data-sel]")], all = $("selAll");
+  const sync = () => { if (all) { const n = boxes.filter(b => b.checked).length; all.checked = !!boxes.length && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; } selBar(); };
+  boxes.forEach(b => b.addEventListener("change", () => { const it = byId.get(b.dataset.sel); if (b.checked && it) SEL.set(it.id, it); else SEL.delete(b.dataset.sel); b.closest("tr")?.classList.toggle("sel", b.checked); sync(); }));
+  boxes.forEach(b => b.closest("tr")?.classList.toggle("sel", b.checked));
+  all?.addEventListener("change", () => { boxes.forEach(b => { b.checked = all.checked; const it = byId.get(b.dataset.sel); if (all.checked && it) SEL.set(it.id, it); else SEL.delete(b.dataset.sel); b.closest("tr")?.classList.toggle("sel", b.checked); }); sync(); });
+  sync();
+}
+function selBar() {
+  let bar = $("selbar");
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = "selbar"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "Vybrané súbory");
+    bar.innerHTML = `<span id="selN"></span><button class="btn sm" type="button" id="selDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="selClr">Zrušiť výber</button>`;
+    document.body.appendChild(bar);
+    $("selDl").addEventListener("click", downloadZip);
+    $("selClr").addEventListener("click", () => { SEL.clear(); view.querySelectorAll("[data-sel]").forEach(b => { b.checked = false; b.closest("tr")?.classList.remove("sel"); }); const a = $("selAll"); if (a) { a.checked = false; a.indeterminate = false; } selBar(); });
+  }
+  const n = SEL.size, sz = [...SEL.values()].reduce((t, i) => t + (i.size || 0), 0);
+  bar.hidden = !n; document.body.classList.toggle("hassel", !!n);
+  $("selN").innerHTML = `Vybrané: <b>${esc(plural(n, "súbor", "súbory", "súborov"))}</b>${sz ? ` <small>(${esc(kb(sz))})</small>` : ""}`;
+  $("selDl").textContent = n > 1 ? "Stiahnuť ako ZIP" : "Stiahnuť";
+}
+async function downloadZip() {
+  const items = [...SEL.values()]; if (!items.length) return;
+  if (items.length === 1) return download(items[0], true);
+  if (S.demo) return note("V ukážke sa súbory nesťahujú – po prihlásení sa stiahne skutočný ZIP.");
+  const btn = $("selDl"); btn.disabled = true;
+  const files = [], used = new Set(), failed = [];
+  try {
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k]; btn.textContent = `Sťahujem ${k + 1} / ${items.length}…`;
+      let name = String(it.name || "dokument").replace(/[\\/:*?"<>|]/g, "_");
+      if (used.has(name.toLowerCase())) { const m = /^(.*?)(\.[^.]*)?$/.exec(name); let c = 2; while (used.has(`${m[1]} (${c})${m[2] || ""}`.toLowerCase())) c++; name = `${m[1]} (${c})${m[2] || ""}`; }
+      try { files.push({name, data: new Uint8Array(await (await S.getBlob(it)).arrayBuffer()), date: it.modified ? new Date(it.modified) : new Date()}); used.add(name.toLowerCase()); }
+      catch (e) { console.error(e); failed.push(it.name); }
+    }
+    if (!files.length) throw new Error("nothing downloaded");
+    const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const u = URL.createObjectURL(makeZip(files)), a = document.createElement("a");
+    a.href = u; a.download = `Archiv-STKDN-${stamp}.zip`; a.rel = "noopener"; a.style.display = "none";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000);
+    note(failed.length ? `ZIP stiahnutý, ale ${plural(failed.length, "súbor sa nepodarilo", "súbory sa nepodarilo", "súborov sa nepodarilo")} pridať: ${failed.join(", ")}` : `✓ Stiahnuté v ZIP: ${plural(files.length, "súbor", "súbory", "súborov")}`);
+  } catch (e) { console.error(e); note("Súbory sa nepodarilo stiahnuť."); }
+  finally { btn.disabled = false; selBar(); }
+}
+// jednoduchý ZIP bez kompresie (PDF a Office sú už skomprimované); názvy v UTF-8, aby ostala diakritika
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.data), d = f.date;
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true); h.setUint32(18, f.data.length, true); h.setUint32(22, f.data.length, true);
+    h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+    parts.push(h, nm, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true); c.setUint32(20, f.data.length, true); c.setUint32(24, f.data.length, true);
+    c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cen.push(c, nm); off += 30 + nm.length + f.data.length;
+  }
+  const csz = cen.reduce((t, x) => t + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, e], {type: "application/zip"});
 }
 /* ---------- prehliadač dokumentov v portáli ---------- */
 let viewing = null, ME = "";
