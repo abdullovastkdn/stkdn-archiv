@@ -42,6 +42,7 @@ const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísan�
 const COLS = {sig: "Podpis", signer: "Podpisal", cs: "CisloSpisu", rok: "RokVyradenia", orig: "OriginalUlozeny", osoba: "Osoba", dat: "DatumDokumentu",
               arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia", reg: "ZaevidovatEduPage", insp: "Inspekcia"};
 const KEEP = "NEMAZAŤ – odovzdané inšpekcii";  // text v stĺpci Inspekcia; vidno ho aj priamo v SharePointe
+const KEEP_REC = "NEMAZAŤ – zoznam odovzdaných dokumentov";
 const PREFIX = {"Archív": "ARCH", "Dôverné": "DOV"};
 const INS = {lib: "Archív", path: "A_Agenda-riadenia/AJ_Spravy-Statnej-skolskej-inspekcie-a-stat", rec: "_odovzdane.json"};  // každá inšpekcia = podpriečinok; rec = zoznam odkazov na odovzdané dokumenty (portál ho skrýva)
 
@@ -310,6 +311,7 @@ function liveSource(pca, account) {
       const l = libs.find(x => x.name === INS.lib);
       const r = await fetch(`${G}/drives/${l.id}/root:/${encPath(`${INS.path}/${id}/${INS.rec}`)}:/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": "application/json"}, body: JSON.stringify(rec, null, 1)});
       if (!r.ok) throw new Error("upload " + r.status);
+      if (r.status === 201) await this.insMark({lib: INS.lib, driveId: l.id, id: (await r.json()).id}, true, KEEP_REC);
     },
     async inspections() {
       const dirs = (await this.children(INS.lib, INS.path)).filter(i => i.folder).sort((a, b) => b.name.localeCompare(a.name, "sk"));
@@ -320,6 +322,7 @@ function liveSource(pca, account) {
     },
     async inspection(id) {
       const [files, rec] = await Promise.all([this.children(INS.lib, INS.path + "/" + id), this.insRead(id)]);
+      let fixed = false;
       const given = await inChunks(rec.given, 8, async g => {
         let it = null;
         const get = async (d, i) => graph(`/drives/${d}/items/${i}?$expand=listItem($expand=fields)`);
@@ -333,9 +336,14 @@ function liveSource(pca, account) {
         const doc = toItem(g.lib, it), p = parentOfUrl(it.webUrl);
         const ref = decodeURIComponent(String(it.parentReference?.path || "").replace(/^.*?root:\/?/, ""));
         doc.lib = libs.find(l => l.id === it.parentReference?.driveId)?.name || p?.lib || g.lib; doc.path = ref;
-        const last = g.sent[g.sent.length - 1];
-        return {...g, doc, changed: !last || (last.hash && last.hash === doc.hash) ? null : true};
+        const last = g.sent[g.sent.length - 1], equal = !last || (last.hash && last.hash === doc.hash);
+        if (last && !doc.f.insp && await this.insMark(doc, true)) {  // výstraha sa stratí, keď sa Word nahradí iným súborom – doplniť
+          doc.f.insp = KEEP;
+          if (equal) { const h = (await graph(`/drives/${it.parentReference.driveId}/items/${it.id}?$select=id,file`)).file?.hashes?.quickXorHash; if (h !== last.hash) { last.hash = h; fixed = true; } }
+        }
+        return {...g, doc, changed: equal ? null : true};
       });
+      if (fixed) await this.insWrite(id, rec).catch(e => console.error("[archiv] zoznam", e));
       return {id, title: id, got: files.filter(i => !i.folder && !rec.given.some(g => g.id === i.id)), given};
     },
     async insAdd(id, items, date) {  // zapíše, ktorá verzia platila v deň odovzdania; bez dátumu = pripravené, zatiaľ neodovzdané
@@ -370,9 +378,9 @@ function liveSource(pca, account) {
       await this.insWrite(id, rec);
       if (!(await this.inspections()).some(i => i.given.some(x => x.id === g.id && x.driveId === g.driveId && x.sent.length))) await this.insMark(g.doc || g, false);
     },
-    async insMark(it, on) {  // výstraha pred vymazaním: stĺpec „Inšpekcia“ v knižnici
+    async insMark(it, on, text = KEEP) {  // výstraha pred vymazaním: stĺpec „Inšpekcia“ v knižnici
       if (!colMap[it.lib]?.insp) return false;
-      try { await this.setFields(it.lib, it.driveId, it.id, {insp: on ? KEEP : null}); return true; }
+      try { await this.setFields(it.lib, it.driveId, it.id, {insp: on ? text : null}); return true; }
       catch (e) { console.error("[archiv] výstraha", it.id, e); return false; }  // napr. dokument je práve otvorený vo Worde
     },
     async versionBlob(it, ver) {
