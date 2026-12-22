@@ -40,7 +40,8 @@ function info(name) {
 /* ---------- stĺpce v SharePointe (interné názvy) a predpony archívneho čísla ---------- */
 const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísaných PDF (portál ho nezobrazuje)
 const COLS = {sig: "Podpis", signer: "Podpisal", cs: "CisloSpisu", rok: "RokVyradenia", orig: "OriginalUlozeny", osoba: "Osoba", dat: "DatumDokumentu",
-              arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia", reg: "ZaevidovatEduPage"};
+              arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia", reg: "ZaevidovatEduPage", insp: "Inspekcia"};
+const KEEP = "NEMAZAŤ – odovzdané inšpekcii";  // text v stĺpci Inspekcia; vidno ho aj priamo v SharePointe
 const PREFIX = {"Archív": "ARCH", "Dôverné": "DOV"};
 const INS = {lib: "Archív", path: "A_Agenda-riadenia/AJ_Spravy-Statnej-skolskej-inspekcie-a-stat", rec: "_odovzdane.json"};  // každá inšpekcia = podpriečinok; rec = zoznam odkazov na odovzdané dokumenty (portál ho skrýva)
 
@@ -76,7 +77,7 @@ function liveSource(pca, account) {
     const m = colMap[lib] || {};
     const g = k => m[k] ? f?.[m[k]] : undefined;
     return {cs: g("cs"), dat: g("dat"), osoba: g("osoba"), rok: g("rok"), orig: g("orig"), sig: g("sig"), signer: g("signer"),
-            arch: g("arch"), edu: g("edu"), pred: g("pred"), lehota: g("lehota"), reg: g("reg")};
+            arch: g("arch"), edu: g("edu"), pred: g("pred"), lehota: g("lehota"), reg: g("reg"), insp: g("insp")};
   }
   function libOfUrl(u) {
     const d = decodeURIComponent(u || "");
@@ -175,14 +176,14 @@ function liveSource(pca, account) {
       const out = [];
       for (const l of libs) {
         const m = colMap[l.name]; if (!m?.rok || !l.listId) continue;
-        const sel = `$expand=fields($select=FileRef,FileLeafRef,${m.rok}${m.cs ? "," + m.cs : ""}),driveItem($select=id,webUrl,parentReference)&$top=500`;
+        const sel = `$expand=fields($select=FileRef,FileLeafRef,${m.rok}${m.cs ? "," + m.cs : ""}${m.insp ? "," + m.insp : ""}),driveItem($select=id,webUrl,parentReference)&$top=500`;
         let items;
         try { items = await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}&$filter=fields/${m.rok} le ${year}`, {headers: {Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly"}}); }
         catch { items = (await all(`/sites/${site.id}/lists/${l.listId}/items?${sel}`, {}, 5000)).filter(i => Number(i.fields?.[m.rok]) && Number(i.fields[m.rok]) <= year); }
         for (const i of items) {
           const p = parentOfRef(i.fields?.FileRef, i.driveItem?.webUrl);
           out.push({id: i.driveItem?.id, driveId: i.driveItem?.parentReference?.driveId, name: i.fields?.FileLeafRef, webUrl: i.driveItem?.webUrl,
-                    rok: i.fields?.[m.rok], cs: m.cs ? i.fields?.[m.cs] : "", lib: l.name, path: p?.path || ""});
+                    rok: i.fields?.[m.rok], cs: m.cs ? i.fields?.[m.cs] : "", f: {insp: m.insp ? i.fields?.[m.insp] : ""}, lib: l.name, path: p?.path || ""});
         }
       }
       return out.sort((a, b) => a.rok - b.rok || String(a.name).localeCompare(b.name, "sk"));
@@ -234,7 +235,7 @@ function liveSource(pca, account) {
         const rows = [];
         for (const l of libs) {
           const m = colMap[l.name]; if (!l.listId || !m) continue;
-          const fl = ["FileLeafRef", "FileRef", "FSObjType", m.arch, m.cs, m.edu, m.pred].filter(Boolean).join(",");
+          const fl = ["FileLeafRef", "FileRef", "FSObjType", m.arch, m.cs, m.edu, m.pred, m.insp].filter(Boolean).join(",");
           const items = await all(`/sites/${site.id}/lists/${l.listId}/items?$expand=fields($select=${fl}),driveItem($select=id,name,webUrl,lastModifiedDateTime,parentReference)&$top=500`, {}, 5000);
           for (const i of items) {
             if (String(i.fields?.FSObjType) !== "0" || !i.driveItem || i.driveItem.name === INS.rec) continue;
@@ -333,7 +334,7 @@ function liveSource(pca, account) {
         const ref = decodeURIComponent(String(it.parentReference?.path || "").replace(/^.*?root:\/?/, ""));
         doc.lib = libs.find(l => l.id === it.parentReference?.driveId)?.name || p?.lib || g.lib; doc.path = ref;
         const last = g.sent[g.sent.length - 1];
-        return {...g, doc, changed: !last || (last.hash && last.hash === doc.hash) ? null : doc.modified};
+        return {...g, doc, changed: !last || (last.hash && last.hash === doc.hash) ? null : true};
       });
       return {id, title: id, got: files.filter(i => !i.folder && !rec.given.some(g => g.id === i.id)), given};
     },
@@ -344,8 +345,10 @@ function liveSource(pca, account) {
         const doc = toItem(it.lib, cur), end = new Date(date + "T23:59:59");
         const v = vs.find(x => new Date(x.lastModifiedDateTime) <= end);
         if (!v) return {name: it.name, none: true};  // v ten deň dokument v archíve ešte nebol
+        const equal = v.id === vs[0].id || same(await (await this.versionBlob(doc, v.id)).arrayBuffer(), await (await this.getBlob(doc)).arrayBuffer());
         let hash = doc.hash;
-        if (v.id !== vs[0].id && !same(await (await this.versionBlob(doc, v.id)).arrayBuffer(), await (await this.getBlob(doc)).arrayBuffer())) hash = "";
+        if (await this.insMark(it, true)) hash = (await graph(`/drives/${it.driveId}/items/${it.id}?$select=id,file`)).file?.hashes?.quickXorHash;  // zápis stĺpca môže pri Worde zmeniť obsah súboru
+        if (!equal) hash = "";
         return {driveId: it.driveId, id: it.id, lib: it.lib, arch: doc.f.arch || "", name: it.lib === "Dôverné" ? "" : doc.name, sent: [{date, ver: v.id, hash}]};
       });
       const rec = await this.insRead(id), ok = add.filter(a => !a.none);
@@ -365,6 +368,12 @@ function liveSource(pca, account) {
     async insRemove(id, g) {
       const rec = await this.insRead(id); rec.given = rec.given.filter(x => !(x.id === g.id && x.driveId === g.driveId));
       await this.insWrite(id, rec);
+      if (!(await this.inspections()).some(i => i.given.some(x => x.id === g.id && x.driveId === g.driveId && x.sent.length))) await this.insMark(g.doc || g, false);
+    },
+    async insMark(it, on) {  // výstraha pred vymazaním: stĺpec „Inšpekcia“ v knižnici
+      if (!colMap[it.lib]?.insp) return false;
+      try { await this.setFields(it.lib, it.driveId, it.id, {insp: on ? KEEP : null}); return true; }
+      catch (e) { console.error("[archiv] výstraha", it.id, e); return false; }  // napr. dokument je práve otvorený vo Worde
     },
     async versionBlob(it, ver) {
       if (await this.curVersion(it) === ver) return this.getBlob(it);  // obsah aktuálnej verzie Graph cez /versions nevydáva
@@ -601,7 +610,7 @@ async function folder(lib, path) {
   ${items.length ? `<table class="selt"><thead><tr>${docs.length ? `<th class="ck"><input type="checkbox" id="selAll" title="Označiť všetky dokumenty v priečinku" aria-label="Označiť všetky"></th>` : ""}${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
   ${folders.map(i => { const x = info(i.name); return `<tr class="fold">${docs.length ? '<td class="ck"></td>' : ""}<td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
   ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">${ckCell(i)}
-    <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small>${extra(f)}</td>
+    <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}${keepBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small>${extra(f)}</td>
     <td class="num" data-l="Číslo">${numCell(f)}</td><td class="num" data-l="Značka a školský rok">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
     <td class="num" data-l="Vyradiť v r.">${esc(f.rok || "")}${hot ? ' <span class="k y">na vyradenie</span>' : ""}</td><td data-l="Originál">${esc(f.orig || "")}</td>
     <td class="ac">${actions(i)}</td></tr>`; }).join("")}
@@ -626,6 +635,7 @@ function extra(f) {
   const x = [f.reg && !f.edu && `<span class="k y">čaká na zaevidovanie v EduPage</span>`, f.edu && f.arch && `Archívne číslo: <b>${esc(f.arch)}</b>`, f.pred && `Číslo predpisu: <b>${esc(f.pred)}</b>`, f.lehota && `Znak hodnoty a lehota: <b>${esc(f.lehota)}</b>`].filter(Boolean);
   return x.length ? `<small class="xm">${x.join(" · ")}</small>` : "";
 }
+const keepBadge = f => f?.insp ? ` <span class="k keep" title="Túto verziu dostala inšpekcia. Ak sa dokument vymaže, stratí sa aj odovzdaná verzia.">⚠ ${esc(f.insp)}</span>` : "";
 function sigBadge(f) {
   if (f.sig === "Podpísané KEP") return ` <span class="k ok">✓ Podpísané KEP${f.signer ? " – " + esc(f.signer) : ""}</span>`;
   if (f.sig === "Čaká na podpis") return ` <span class="k y">čaká na podpis</span>`;
@@ -756,7 +766,7 @@ async function search(q) {
   ${r.length ? `<table class="selt"><thead><tr><th class="ck"><input type="checkbox" id="selAll" title="Označiť všetky nájdené dokumenty" aria-label="Označiť všetky"></th><th>Názov</th><th>Kde je uložený</th><th>Upravené</th></tr></thead><tbody>${r.map(i => {
     const where = [i.lib, ...(i.path || "").split("/").filter(Boolean).map(s => info(s).code || info(s).title)].join(" › ");
     const link = i.folder ? `<a href="${route(i.lib, (i.path ? i.path + "/" : "") + i.name)}"><span class="ic">▸</span>` : openLink(i) + `<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>`;
-    return `<tr${i.folder ? ' class="fold"' : ""}>${i.folder ? '<td class="ck"></td>' : ckCell(i)}<td class="nm">${link}${esc(i.folder ? info(i.name).title : i.name)}</a>${i.f?.edu || i.f?.arch ? ` <span class="k c">${esc(i.f.edu || i.f.arch)}</span>` : ""}${i.f ? extra(i.f) : ""}${i.snippet ? `<small>${snip(i.snippet)}</small>` : ""}</td>
+    return `<tr${i.folder ? ' class="fold"' : ""}>${i.folder ? '<td class="ck"></td>' : ckCell(i)}<td class="nm">${link}${esc(i.folder ? info(i.name).title : i.name)}</a>${i.f?.edu || i.f?.arch ? ` <span class="k c">${esc(i.f.edu || i.f.arch)}</span>` : ""}${keepBadge(i.f)}${i.f ? extra(i.f) : ""}${i.snippet ? `<small>${snip(i.snippet)}</small>` : ""}</td>
       <td data-l="Kde"><a href="${route(i.lib, i.path || "")}">${esc(where)}</a></td><td class="num" data-l="Upravené">${esc(i.modified ? fmtD(i.modified) : "")}</td></tr>`;
   }).join("")}</tbody></table>` : `<div class="state">Nič sa nenašlo. Skúste iné slovo alebo číslo (napr. ARCH-0425, STKDN/1/2026, 11/2026). Nové dokumenty sa do hľadania dostanú zvyčajne do 15 minút.</div>`}`;
   bindSel(r.filter(i => !i.folder));
@@ -828,10 +838,11 @@ async function inspectionPage(id) {
   ${i.got.length ? `<table><thead><tr><th>Dokument</th><th>Dátum</th><th></th></tr></thead><tbody>${i.got.map(d => `<tr><td class="nm">${openLink(d)}${icon(d.name)}${esc(d.name)}</a></td><td class="num" data-l="Dátum">${esc(fmtD(d.f.dat || d.modified))}</td><td><div class="acts"><button class="btn ghost sm" type="button" data-dl="${esc(d.id)}">Stiahnuť</button></div></td></tr>`).join("")}</tbody></table>` : `<div class="state">Zatiaľ nič.</div>`}
   <div class="insdl"><button class="btn sm" type="button" id="insUp">Nahrať dokument od inšpekcie</button></div>
   <h3 class="sec"><span>2. Odovzdané inšpekcii</span><small>zoznam odkazov – dokumenty ostávajú vo svojich priečinkoch</small></h3>
+  ${i.given.length ? `<p class="inswarn"><b>⚠ Odovzdané dokumenty nemažte z archívu.</b> Spolu s dokumentom by sa stratila aj verzia, ktorú dostala inšpekcia.</p>` : ""}
   ${z ? `<p class="lead">Po odovzdaní sa ${z === 1 ? "zmenil 1 dokument" : z < 5 ? `zmenili ${z} dokumenty` : `zmenilo ${z} dokumentov`}. Názov otvorí vždy aktuálny dokument, vedľa nájdete presne tú verziu, ktorú dostala inšpekcia.</p>` : ""}
   ${i.given.length ? `<table class="instab"><thead><tr><th>Dokument (aktuálny)</th><th>Odovzdané</th><th>Stav dnes</th><th></th></tr></thead><tbody>${i.given.map((g, n) => `<tr><td class="nm">${g.doc ? `${openLink(g.doc)}${icon(g.doc.name)}${esc(g.doc.name)}</a><small><a href="${route(g.doc.lib, g.doc.path)}">${esc(where(g.doc))}</a></small>` : `${esc(g.name || "dôverný dokument")}${g.arch ? `<small>${esc(g.arch)}</small>` : ""}`}</td>
     <td class="num" data-l="Odovzdané">${g.sent.map(s => esc(fmtD(s.date))).join("<br>") || "–"}</td>
-    <td data-l="Stav dnes">${!g.doc ? `<span class="k d">nedostupný – vymazaný alebo bez oprávnenia</span>` : !g.sent.length ? `<span class="k">pripravené, zatiaľ neodovzdané</span>` : g.changed ? `<span class="k y">zmenené ${esc(fmtD(g.changed))}</span>` : `<span class="k ok">✓ bez zmeny</span>`}</td>
+    <td data-l="Stav dnes">${!g.doc ? `<span class="k d">nedostupný – vymazaný alebo bez oprávnenia</span>` : !g.sent.length ? `<span class="k">pripravené, zatiaľ neodovzdané</span>` : g.changed ? `<span class="k y">odvtedy zmenené</span>` : `<span class="k ok">✓ bez zmeny</span>`}</td>
     <td><div class="acts">${g.doc && g.changed ? `<button class="btn ghost sm" type="button" data-ver="${n}">Odovzdaná verzia</button>` : ""}${g.doc && (g.changed || !g.sent.length) ? `<button class="btn ghost sm" type="button" data-sent="${n}">${g.sent.length ? "Odovzdané znova" : "Označiť ako odovzdané"}</button>` : ""}<button class="out sm" type="button" data-rm="${n}" title="Odstráni len odkaz zo zoznamu, dokument ostane v archíve">odobrať</button></div></td></tr>`).join("")}</tbody></table>
   <div class="insdl"><button class="btn sm" type="button" data-own>Nahrať náš list inšpekcii</button><button class="btn ghost sm" type="button" data-zip="now">Stiahnuť aktuálne (ZIP)</button><button class="btn ghost sm" type="button" data-zip="sent">Stiahnuť tak, ako boli odovzdané (ZIP)</button></div>`
     : `<div class="state">Zatiaľ nič. V priečinku alebo vo výsledkoch hľadania označte dokumenty a dole stlačte „Odovzdané inšpekcii“.</div><div class="insdl"><button class="btn sm" type="button" data-own>Nahrať náš list inšpekcii</button></div>`}`;
@@ -869,7 +880,7 @@ async function discardPage() {
   <p class="lead">Dokumenty, ktorým uplynula lehota uloženia. Pred zničením treba vyraďovacie konanie a súhlas Štátneho archívu v Trnave (značka VO). Dokumenty so znakom A sa nezničia – odovzdajú sa archívu.</p>
   ${r.length ? `<table><thead><tr><th>Názov</th><th>Značka a školský rok</th><th>Vyradiť v r.</th><th>Kde je uložený</th></tr></thead><tbody>${r.map(i => {
     const where = [i.lib, ...(i.path || "").split("/").filter(Boolean).map(s => info(s).code || info(s).title)].join(" › ");
-    return `<tr><td class="nm">${openLink(i)}${esc(i.name)}</a></td><td class="num" data-l="Značka a školský rok">${esc(i.cs || "")}</td><td class="num" data-l="Vyradiť v r.">${esc(i.rok)}</td><td data-l="Kde"><a href="${route(i.lib, i.path)}">${esc(where)}</a></td></tr>`;
+    return `<tr><td class="nm">${openLink(i)}${esc(i.name)}</a>${keepBadge(i.f)}</td><td class="num" data-l="Značka a školský rok">${esc(i.cs || "")}</td><td class="num" data-l="Vyradiť v r.">${esc(i.rok)}</td><td data-l="Kde"><a href="${route(i.lib, i.path)}">${esc(where)}</a></td></tr>`;
   }).join("")}</tbody></table>` : `<div class="state">V roku ${YEAR} nie je čo vyradiť.</div>`}`;
 }
 
