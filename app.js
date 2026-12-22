@@ -130,16 +130,28 @@ function liveSource(pca, account) {
       return {name: me.displayName, upn: me.userPrincipalName};
     },
     libs: () => libs.map(l => ({name: l.name, webUrl: l.webUrl})),
+    /* veľkosť priečinka SharePoint dopočítava až po čase, preto sa pri veľkosti 0 pozrie aj dovnútra */
+    async hasFile(driveId, id) {
+      const kids = await all(`/drives/${driveId}/items/${id}/children?$top=500&$select=id,size,folder`);
+      if (kids.some(i => !i.folder || i.size > 0)) return true;
+      for (const k of kids) if (k.folder.childCount && await this.hasFile(driveId, k.id)) return true;
+      return false;
+    },
+    async markEmpty(lib, items) {
+      const l = libs.find(x => x.name === lib);
+      await Promise.all(items.filter(i => i.folder && i.size === 0).map(async i => { try { i.empty = !i.childCount || !await this.hasFile(l.id, i.id); } catch (e) { console.error(e); i.empty = false; } }));
+      return items;
+    },
     async children(lib, path) {
       const l = libs.find(x => x.name === lib); if (!l) throw Object.assign(new Error("nolib"), {status: 404});
       const base = path ? `/drives/${l.id}/root:/${encPath(path)}:/children` : `/drives/${l.id}/root/children`;
       const items = await all(base + "?$top=500&$expand=listItem($expand=fields)");
-      return items.filter(it => !it.name.startsWith("_")).map(it => toItem(lib, it));  // "_Pracovne-Word" = skryté pracovné kópie
+      return this.markEmpty(lib, items.filter(it => !it.name.startsWith("_")).map(it => toItem(lib, it)));  // "_Pracovne-Word" = skryté pracovné kópie
     },
     async dirs(lib, path) {  // iba podpriečinky, bez stĺpcov (rýchle načítanie stromu)
       const l = libs.find(x => x.name === lib);
       const base = path ? `/drives/${l.id}/root:/${encPath(path)}:/children` : `/drives/${l.id}/root/children`;
-      return (await all(base + "?$top=500&$select=id,name,size,folder")).filter(i => i.folder && !i.name.startsWith("_")).map(i => ({name: i.name, folder: true, size: i.size}));
+      return this.markEmpty(lib, (await all(base + "?$top=500&$select=id,name,size,folder")).filter(i => i.folder && !i.name.startsWith("_")).map(i => ({id: i.id, name: i.name, folder: true, size: i.size, childCount: i.folder.childCount})));
     },
     async folderUrl(lib, path) {
       const l = libs.find(x => x.name === lib);
@@ -606,9 +618,9 @@ async function home() {
   }
 }
 
-/* prázdne priečinky plánu sa nezobrazujú, kým v nich nie je dokument (veľkosť priečinka = súčet všetkých súborov v ňom) */
+/* prázdne priečinky plánu sa nezobrazujú, kým v nich nie je dokument (pozri markEmpty) */
 const KEEP_EMPTY = ["00_Na-spracovanie"];
-const isEmptyDir = i => i.folder && i.size === 0 && !KEEP_EMPTY.includes(i.name);
+const isEmptyDir = i => i.folder && i.empty && !KEEP_EMPTY.includes(i.name);
 let HID_OPEN = false;  // rozbalenie platí do obnovenia stránky
 function hiddenBox(lib, path, dirs) {
   if (!dirs.length) return "";
