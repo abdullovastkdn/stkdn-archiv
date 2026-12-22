@@ -483,13 +483,13 @@ dialog.save .lab{margin-top:12px;font-size:13px;font-weight:600;color:var(--mute
 .fpick .btn{flex:none}.fpick span{min-width:0;overflow-wrap:anywhere;max-height:4.2em;overflow:auto}
 /* obrázky na dlaždiciach */
 .tile .code svg{width:29px;height:29px}
-/* úvod: Uložiť dokument vľavo, Čaká na podpis vpravo */
-.acts{display:none}
-body.signed.home .acts{position:relative;align-items:stretch;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(560px,100%);margin:18px auto 0}
+/* úvod: Nový dokument vľavo, Čaká na podpis vpravo */
+.hacts{display:none}
+body.signed.home .hacts{position:relative;align-items:stretch;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(560px,100%);margin:18px auto 0}
 .act{margin:0;box-sizing:border-box;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:13px 10px;border:0;border-radius:24px;font:inherit;text-align:center;text-decoration:none;cursor:pointer;color:var(--head);background:rgba(255,255,255,.72);box-shadow:inset 0 0 0 1px rgba(31,78,121,.13),0 10px 26px rgba(31,78,121,.08);transition:transform .25s,box-shadow .25s}
 .act:hover{transform:translateY(-4px);box-shadow:inset 0 0 0 1px rgba(31,78,121,.2),0 18px 38px rgba(46,49,146,.15)}
 .act .ai{width:44px;height:44px;margin-bottom:6px;border-radius:15px;display:grid;place-items:center;color:var(--navy);background:linear-gradient(135deg,#e6edf6,#d6e1ef)}
-.act .ai svg{width:23px;height:23px}
+.act .ai svg{width:26px;height:26px}
 .act b{font-size:15.5px;letter-spacing:-.02em;line-height:1.2}
 .act small{font-size:12px;color:var(--mute)}
 .act.save{background:linear-gradient(145deg,#e6eef7,#d3e0ee);box-shadow:inset 0 0 0 1px #bfd0e3,0 10px 24px rgba(31,78,121,.1)}
@@ -497,7 +497,7 @@ body.signed.home .acts{position:relative;align-items:stretch;z-index:1;display:g
 .act.tosign.has{background:linear-gradient(145deg,#fdf9e9,#f8f0d2);box-shadow:inset 0 0 0 1px #eadfae,0 10px 24px rgba(122,106,44,.08)}
 .act.tosign.has .ai{background:rgba(255,255,255,.75)}.act.tosign.has small{color:var(--navy);font-weight:700}
 @media (min-width:1080px){
- body.signed.home .acts{position:static;display:contents}
+ body.signed.home .hacts{position:static;display:contents}
  .home .act{position:absolute;z-index:1;top:50%;width:184px;height:146px;margin-top:-73px}
  .home .act.save{left:52px}.home .act.tosign{right:52px}
 }
@@ -528,3 +528,7 @@ h3.sec.tg3 .swh{order:3;margin:4px 0 6px}
 .sq small{font-size:13px;color:var(--mute);line-height:1.35}
 @media (max-width:520px){.duo{gap:12px}.sq{min-height:180px;padding:16px 10px;border-radius:26px}.sq b{font-size:15.5px}}
 .lead+.box{margin-top:14px}
+dialog.save .tip{margin:10px 0 2px;padding:10px 13px;border-radius:12px;background:#eef3f9;font-size:13.5px;line-height:1.45;color:var(--head)}
+.swh:not(:empty){display:inline-flex;flex-direction:column;align-items:center;gap:5px}
+.swl{font-size:12.5px;font-weight:600;letter-spacing:0;line-height:1.2;color:#55687d}
+.fh .swh:not(:empty){flex-direction:row;flex-wrap:wrap;gap:6px 9px}

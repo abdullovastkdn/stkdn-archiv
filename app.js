@@ -332,7 +332,14 @@ function liveSource(pca, account) {
     async restoreVersion(it, ver) { await graph(`/drives/${it.driveId}/items/${it.id}/versions/${encodeURIComponent(ver)}/restoreVersion`, {method: "POST"}); },
     async putContent(it, blob) {
       const r = await fetch(`${G}/drives/${it.driveId}/items/${it.id}/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": blob.type || "application/octet-stream"}, body: blob});
-      if (!r.ok) throw new Error("upload " + r.status); return r.json();
+      if (!r.ok) { const e = new Error("upload " + r.status); e.status = r.status; throw e; } return r.json();
+    },
+    async replace(it, file) {  // nový obsah, ten istý dokument; Word si nesie vlastné údaje, preto sa stĺpce vrátia na pôvodné
+      const names = Object.values(colMap[it.lib] || {}), read = async () => (await graph(`/drives/${it.driveId}/items/${it.id}/listItem?$select=id&$expand=fields`)).fields || {};
+      const old = await read(); await this.putContent(it, file); numCache = null;
+      const now = await read(), back = {};
+      for (const n of names) if ((old[n] ?? null) !== (now[n] ?? null)) back[n] = old[n] ?? null;
+      if (Object.keys(back).length) await graph(`/drives/${it.driveId}/items/${it.id}/listItem/fields`, {method: "PATCH", body: back});
     },
     async setFields(lib, driveId, itemId, vals) {
       const m = colMap[lib] || {}, body = {};
@@ -642,7 +649,7 @@ const showAll = lib => { try { return localStorage.getItem(allKey(lib)) === "1";
 function bindAll(root, slot, lib, n) {  // root dostane triedu .all, slot prepínač
   root.classList.remove("all"); if (!n) return;
   let on = showAll(lib);
-  slot.innerHTML = `<span class="sw" role="group" aria-label="Zobraziť priečinky" title="Prázdny priečinok sa po prvom dokumente zobrazí medzi priečinkami s dokumentmi."><button type="button" data-a="0">S dokumentmi</button><button type="button" data-a="1">Aj prázdne</button></span>`;
+  slot.innerHTML = `<span class="swl">Zobraziť priečinky:</span><span class="sw" role="group" aria-label="Zobraziť priečinky" title="Prázdny priečinok sa po prvom dokumente zobrazí medzi priečinkami s dokumentmi."><button type="button" data-a="0">Len s dokumentmi</button><button type="button" data-a="1">Aj prázdne</button></span>`;
   const set = () => { root.classList.toggle("all", on); slot.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.a === "1") === on))); };
   slot.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { on = b.dataset.a === "1"; try { localStorage.setItem(allKey(lib), on ? "1" : "0"); } catch {} set(); }));
   set();
@@ -810,7 +817,7 @@ async function uploadNew(lib, path, files, reg = false) {
     note((nums.length ? `✓ Nahrané. Archívne číslo: ${nums.join(", ")}` : "✓ Nahrané.") + (reg ? " Zaeviduje sa v EduPage nasledujúci pracovný deň ráno." : "")); router();
   } catch (e) { console.error(e); note(e.status === 403 ? "Do tohto priečinka nemáte právo nahrávať." : "Nahrávanie sa nepodarilo."); }
 }
-/* ---------- Uložiť dokument: súbor → ľuboľný priečinok plánu (aj skrytý) → rok ---------- */
+/* ---------- Nový dokument: súbor → ľuboľný priečinok plánu (aj skrytý) → rok ---------- */
 const ORGAN = {"Pedagogicka-rada": "AE2", "Umelecka-rada": "AE1", "Porady-riaditela": "AE1", "Rodicovske-zdruzenie": "AE3", "Predmetova-komisia": "AE5", "Predmetove-komisie": "AE5", "Metodicke-zdruzenie": "AE6", "Metodicke-zdruzenia": "AE6", "Rada-skoly": "AD"};
 async function saveTargets() {  // [{lib, path, code, title, group, years, empty}]
   const byName = (a, b) => a.name.localeCompare(b.name, "sk", {numeric: true}), out = [];
@@ -832,7 +839,8 @@ async function saveTargets() {  // [{lib, path, code, title, group, years, empty
 const schoolYear = (d = new Date()) => { const y = d.getFullYear() - (d.getMonth() < 8 ? 1 : 0); return `${y}-${y + 1}`; };
 function saveDialog() {
   const d = document.createElement("dialog"); d.className = "pick ins save";
-  d.innerHTML = `<form method="dialog" novalidate><h2>Uložiť dokument</h2>
+  d.innerHTML = `<form method="dialog" novalidate><h2>Nový dokument</h2>
+    <p class="tip">Len pre dokument, ktorý v archíve ešte nie je. Ak tam už je, nájdite ho cez hľadanie, otvorte ho a zvoľte <b>Nahradiť</b>.</p>
     <div class="lab">1. Súbor</div><input name="f" type="file" multiple hidden><div class="fpick"><button class="btn ghost sm" type="button" data-pick>Vybrať súbor</button><span data-fn>nie je vybraný žiadny súbor</span></div>
     <label>2. Kam ho uložiť <input name="q" type="search" placeholder="Hľadať priečinok, napr. zmluvy alebo GZ1" autocomplete="off"></label>
     <div class="tlist" role="radiogroup" aria-label="Priečinok"><div class="empty">Načítavam priečinky…</div></div>
@@ -890,7 +898,7 @@ function saveDialog() {
     busy = false; ok.textContent = "Uložiť"; q("[data-no]").disabled = false;
     const go = route(t.lib, path), open = () => { if (location.hash === go) router(); else location.hash = go; };
     if (!dup.length && !bad.length) { d.close(); note(`✓ Uložené: ${nums.join(", ")}.` + (reg ? " V EduPage sa zaeviduje nasledujúci pracovný deň ráno." : "")); return open(); }
-    err([nums.length ? `Uložené: ${nums.join(", ")}.` : "", dup.length ? `V priečinku už je súbor s rovnakým názvom, neprepísal sa: ${dup.join(", ")}. Premenujte ho a skúste znova.` : "", bad.length ? `Skontrolujte: ${bad.join(", ")}.` : ""].filter(Boolean).join(" "));
+    err([nums.length ? `Uložené: ${nums.join(", ")}.` : "", dup.length ? `V priečinku už je súbor s rovnakým názvom, neprepísal sa: ${dup.join(", ")}. Ak ide o novšiu verziu, otvorte ten dokument v archíve a zvoľte „Nahradiť“. Ak je to iný dokument, premenujte ho a skúste znova.` : "", bad.length ? `Skontrolujte: ${bad.join(", ")}.` : ""].filter(Boolean).join(" "));
     q("[name=f]").value = ""; showFiles(); check();
   });
   document.body.appendChild(d); d.showModal();
@@ -1282,7 +1290,7 @@ async function unsign(it) {
 function viewer() {
   let d = $("viewer"); if (d) return d;
   d = document.createElement("dialog"); d.id = "viewer";
-  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn sm" type="button" id="vEd" hidden>Upraviť</button><button class="btn ghost sm" type="button" id="vPdf" hidden>Aktualizovať PDF z Wordu</button><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
+  d.innerHTML = `<div class="vh"><b id="vName"></b><span class="grow"></span><button class="btn sm" type="button" id="vEd" hidden>Upraviť</button><button class="btn ghost sm" type="button" id="vPdf" hidden>Aktualizovať PDF z Wordu</button><button class="btn ghost sm" type="button" id="vRep" title="Nahrať novšiu verziu tohto dokumentu zo súboru">Nahradiť</button><button class="btn ghost sm" type="button" id="vDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="vNew">Otvoriť v novom okne</button><button class="btn sm" type="button" id="vX">Zavrieť</button></div><div class="vb"><div class="state" id="vSt">Otváram dokument…</div><iframe id="vF" title="Dokument" hidden></iframe></div>`;
   document.body.appendChild(d);
   const close = () => { d.close(); };
   d.addEventListener("close", () => { const f = $("vF"); f.src = "about:blank"; f.hidden = true; if (viewing?.blob) URL.revokeObjectURL(viewing.blob); viewing = null; });
@@ -1306,6 +1314,11 @@ function viewer() {
     if (!isOffice(it.name) && viewing.src) { openEditor(viewing.src); $("vPdf").hidden = false; return note("Po úprave Wordu stlačte „Aktualizovať PDF“."); }
     openEditor(it);
   });
+  $("vRep").addEventListener("click", () => {
+    if (!viewing) return; const it = viewing.it;
+    if (isSigned(it)) return note(SIGNED_EDITORS.includes(ME) ? "Dokument je podpísaný – použite „Upraviť podpísaný…“." : "Dokument je podpísaný, zmeniť ho môže len vedenie školy.");
+    pickFiles(false, fs => replaceDoc(it, fs[0]));
+  });
   $("vNew").addEventListener("click", async () => {
     if (!viewing) return; const it = viewing.it;
     const w = window.open("", "_blank");
@@ -1313,6 +1326,28 @@ function viewer() {
     catch (e) { if (w) w.close(); note("Dokument sa nepodarilo otvoriť."); console.error(e); }
   });
   return d;
+}
+const extOf = n => (/\.([^.]+)$/.exec(n || "")?.[1] || "").toLowerCase().replace("jpeg", "jpg");
+/* Nahradiť: nová verzia toho istého dokumentu – názov, číslo aj údaje ostanú, stará verzia je v histórii */
+function replaceDoc(it, file) {
+  if (extOf(file.name) !== extOf(it.name)) return note(`Vyberte súbor rovnakého typu (.${extOf(it.name)}).`);
+  const d = document.createElement("dialog"); d.className = "pick ins save";
+  d.innerHTML = `<form method="dialog"><h2>Nahradiť dokument?</h2><p class="tip">V archíve: <b>${esc(it.name)}</b><br>Nový súbor: <b>${esc(file.name)}</b></p>
+    <p class="small">Názov a číslo dokumentu ostanú rovnaké. Stará verzia zostane v histórii.</p><p class="err" role="alert" hidden></p>
+    <div class="row"><button class="btn sm" type="submit">Nahradiť</button><button class="btn ghost sm" type="button" data-no>Zrušiť</button></div></form>`;
+  const ok = d.querySelector("[type=submit]"), no = d.querySelector("[data-no]"), er = d.querySelector(".err");
+  no.addEventListener("click", () => d.close());
+  d.addEventListener("cancel", e => { if (ok.disabled) e.preventDefault(); });
+  d.addEventListener("close", () => { const n = $("note"); if (n && d.contains(n)) document.body.appendChild(n); d.remove(); });
+  d.querySelector("form").addEventListener("submit", async e => {
+    e.preventDefault(); if (ok.disabled) return;
+    if (S.demo) return note("V ukážke sa nenahráva.");
+    ok.disabled = no.disabled = true; ok.textContent = "Nahrádzam…"; er.hidden = true;
+    try { await S.replace(it, file); d.close(); note("✓ Dokument je nahradený novou verziou."); if (viewing?.it === it) viewDoc(it); router(); }
+    catch (x) { console.error(x); ok.disabled = no.disabled = false; ok.textContent = "Nahradiť"; er.hidden = false;
+      er.textContent = x.status === 423 ? "Dokument má práve niekto otvorený. Zatvorte ho a skúste o chvíľu znova." : x.status === 403 ? "Tento dokument nemáte právo meniť." : "Dokument sa nepodarilo nahradiť."; }
+  });
+  document.body.appendChild(d); d.showModal();
 }
 async function viewDoc(it) {
   if (!it) return;
