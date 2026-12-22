@@ -636,13 +636,13 @@ async function home() {
 /* prázdne priečinky plánu sa nezobrazujú, kým v nich nie je dokument (pozri markEmpty) */
 const KEEP_EMPTY = ["00_Na-spracovanie"];
 const isEmptyDir = i => i.folder && i.empty && !KEEP_EMPTY.includes(i.name);
-/* voľba pri nadpise: iba vyplnené priečinky / všetky (pamätá si ju prehliadač, pre každú knižnicu zvlášť) */
+/* voľba pri nadpise: iba priečinky s dokumentmi / aj prázdne (pamätá si ju prehliadač, pre každú knižnicu zvlášť) */
 const allKey = lib => "stkdnVsetky-" + norm(lib);
 const showAll = lib => { try { return localStorage.getItem(allKey(lib)) === "1"; } catch { return false; } };
 function bindAll(root, slot, lib, n) {  // root dostane triedu .all, slot prepínač
   root.classList.remove("all"); if (!n) return;
   let on = showAll(lib);
-  slot.innerHTML = `<span class="sw" role="group" aria-label="Zobraziť priečinky" title="Prázdny priečinok sa po prvom dokumente zobrazí aj medzi vyplnenými."><button type="button" data-a="0">Vyplnené</button><button type="button" data-a="1">Všetky</button></span>`;
+  slot.innerHTML = `<span class="sw" role="group" aria-label="Zobraziť priečinky" title="Prázdny priečinok sa po prvom dokumente zobrazí medzi priečinkami s dokumentmi."><button type="button" data-a="0">S dokumentmi</button><button type="button" data-a="1">Aj prázdne</button></span>`;
   const set = () => { root.classList.toggle("all", on); slot.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.a === "1") === on))); };
   slot.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { on = b.dataset.a === "1"; try { localStorage.setItem(allKey(lib), on ? "1" : "0"); } catch {} set(); }));
   set();
