@@ -136,6 +136,11 @@ function liveSource(pca, account) {
       const items = await all(base + "?$top=500&$expand=listItem($expand=fields)");
       return items.filter(it => !it.name.startsWith("_")).map(it => toItem(lib, it));  // "_Pracovne-Word" = skryté pracovné kópie
     },
+    async dirs(lib, path) {  // iba podpriečinky, bez stĺpcov (rýchle načítanie stromu)
+      const l = libs.find(x => x.name === lib);
+      const base = path ? `/drives/${l.id}/root:/${encPath(path)}:/children` : `/drives/${l.id}/root/children`;
+      return (await all(base + "?$top=500&$select=id,name,size,folder")).filter(i => i.folder && !i.name.startsWith("_")).map(i => ({name: i.name, folder: true, size: i.size}));
+    },
     async folderUrl(lib, path) {
       const l = libs.find(x => x.name === lib);
       if (!path) return l?.webUrl;
@@ -250,10 +255,10 @@ function liveSource(pca, account) {
       }
       return numCache.rows;
     },
-    async upload(lib, path, filename, blob) {
+    async upload(lib, path, filename, blob, keep = false) {  // keep = existujúci súbor s rovnakým názvom sa neprepíše (chyba 409)
       const l = libs.find(x => x.name === lib);
       const p = (path ? encPath(path) + "/" : "") + encodeURIComponent(filename);
-      const r = await fetch(`${G}/drives/${l.id}/root:/${p}:/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": blob.type || "application/octet-stream"}, body: blob});
+      const r = await fetch(`${G}/drives/${l.id}/root:/${p}:/content${keep ? "?@microsoft.graph.conflictBehavior=fail" : ""}`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": blob.type || "application/octet-stream"}, body: blob});
       if (!r.ok) { const e = new Error("upload " + r.status); e.status = r.status; throw e; }
       const up = await r.json(); numCache = null;
       try { up.arch = await this.assignArch(lib, up.parentReference?.driveId || l.id, up.id); } catch (e) { console.error("[archiv] archívne číslo", e); }
@@ -426,6 +431,7 @@ function demoSource() {
     async init() { return {name: "Ukážka", upn: ""}; },
     libs: () => Object.keys(D.libs).map(name => ({name, webUrl: "#"})),
     async children(lib, path) { if (!D.libs[lib]) throw Object.assign(new Error("nolib"), {status: 404}); return kids(lib, path); },
+    async dirs(lib, path) { return kids(lib, path).filter(i => i.folder); },
     async folderUrl() { return "#"; },
     async search(q) {
       const n = norm(q).trim();
@@ -535,7 +541,7 @@ async function zapBox() {
 async function home() {
   crumbs([]);
   const libs = S.libs();
-  view.innerHTML = `<div id="pend"></div>
+  view.innerHTML = `<div class="savebar"><button class="btn" type="button" id="saveDoc">Uložiť dokument</button></div><div id="pend"></div>
   <h3 class="sec"><span>Najpoužívanejšie priečinky</span></h3>
   <div class="keys folds">
     <details class="box key fcard" id="kSkvp"><summary><span class="fi"></span><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
@@ -551,6 +557,7 @@ async function home() {
     <section class="box recent"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
     <section class="box"><h2><span>Na vyradenie v roku ${YEAR}</span><small><a href="#/vyradenie">celý zoznam</a></small></h2><div id="vyr"><div class="empty">Načítavam…</div></div></section>
   </div>`;
+  $("saveDoc").addEventListener("click", () => saveDialog());
   S.pending().then(r => {
     if (!r.length) return;
     $("pend").innerHTML = `<a class="pendbar" href="#/na-podpis"><b>Čaká na podpis: ${plural(r.length, "dokument", "dokumenty", "dokumentov")}</b><span>otvoriť zoznam ›</span></a>`;
@@ -758,6 +765,90 @@ async function uploadNew(lib, path, files, reg = false) {
       if (reg && up?.id) await S.setFields(lib, up.parentReference?.driveId, up.id, {reg: true}).catch(e => console.error("[archiv] zaevidovať", e)); }
     note((nums.length ? `✓ Nahrané. Archívne číslo: ${nums.join(", ")}` : "✓ Nahrané.") + (reg ? " Zaeviduje sa v EduPage nasledujúci pracovný deň ráno." : "")); router();
   } catch (e) { console.error(e); note(e.status === 403 ? "Do tohto priečinka nemáte právo nahrávať." : "Nahrávanie sa nepodarilo."); }
+}
+/* ---------- Uložiť dokument: súbor → ľuboľný priečinok plánu (aj skrytý) → rok ---------- */
+const ORGAN = {"Pedagogicka-rada": "AE2", "Umelecka-rada": "AE1", "Porady-riaditela": "AE1", "Rodicovske-zdruzenie": "AE3", "Predmetova-komisia": "AE5", "Predmetove-komisie": "AE5", "Metodicke-zdruzenie": "AE6", "Metodicke-zdruzenia": "AE6", "Rada-skoly": "AD"};
+async function saveTargets() {  // [{lib, path, code, title, group, years, empty}]
+  const byName = (a, b) => a.name.localeCompare(b.name, "sk", {numeric: true}), out = [];
+  const roots = (await Promise.all(S.libs().map(async l => (await S.dirs(l.name, "")).sort(byName).map(d => ({lib: l.name, d}))))).flat();
+  const parts = await inChunks(roots, 6, async ({lib, d}) => {
+    const n = info(d.name), conf = norm(lib).includes("dover") ? "Dôverné · " : "";
+    const kids = d.name.startsWith("00_") && d.name !== "00_Tlaciva-a-vzory" ? [] : (await S.dirs(lib, d.name)).sort(byName);
+    if (!kids.length) return n.section ? [] : [{lib, path: d.name, code: "", title: n.title, group: conf + "Ostatné", empty: isEmptyDir(d)}];
+    const list = [];
+    for (const k of kids) {
+      const x = info(k.name), path = d.name + "/" + k.name, t = {lib, path, code: x.code || ORGAN[k.name] || "", title: x.title, group: conf + (n.section ? `${n.code} – ${n.title}` : n.title), years: d.name !== "00_Tlaciva-a-vzory", empty: isEmptyDir(k)};
+      if (lib === INS.lib && path === INS.path) for (const i of (await S.dirs(lib, path)).sort(byName).reverse()) list.push({...t, path: path + "/" + i.name, title: "Inšpekcia: " + i.name, years: false, empty: false});
+      else list.push(t);
+    }
+    return list;
+  });
+  return out.concat(...parts);
+}
+const schoolYear = (d = new Date()) => { const y = d.getFullYear() - (d.getMonth() < 8 ? 1 : 0); return `${y}-${y + 1}`; };
+function saveDialog() {
+  const d = document.createElement("dialog"); d.className = "pick ins save";
+  d.innerHTML = `<form method="dialog"><h2>Uložiť dokument</h2>
+    <label>1. Súbor <input name="f" type="file" multiple required></label>
+    <label>2. Kam ho uložiť <input name="q" type="search" placeholder="Hľadať priečinok, napr. zmluvy alebo GZ1" autocomplete="off"></label>
+    <div class="tlist" role="radiogroup" aria-label="Priečinok"><div class="empty">Načítavam priečinky…</div></div>
+    <p class="small" data-to hidden></p>
+    <label data-y hidden>3. Rok <select name="y"></select></label>
+    <label class="regchk"><input name="r" type="checkbox"> zaevidovať v EduPage</label>
+    <p class="err" role="alert" hidden></p>
+    <div class="row"><button class="btn sm" type="submit" disabled>Uložiť</button><button class="btn ghost sm" type="button" data-no>Zrušiť</button></div></form>`;
+  const q = s => d.querySelector(s), list = q(".tlist"), ok = q("[type=submit]"), err = t => { q(".err").textContent = t || ""; q(".err").hidden = !t; };
+  let T = [], sel = null, busy = false, seq = 0, ready = false;
+  const check = () => { ok.disabled = busy || !ready || !q("[name=f]").files.length; };
+  const draw = () => {
+    const w = norm(q("[name=q]").value).trim().split(/\s+/).filter(Boolean); let g = "";
+    list.innerHTML = T.map((t, i) => {
+      if (!w.every(x => norm(`${t.code} ${t.title} ${t.group}`).includes(x))) return "";
+      const head = t.group !== g ? `<div class="tg">${esc(g = t.group)}</div>` : "";
+      return `${head}<label class="ti"><input type="radio" name="t" value="${i}"${sel === t ? " checked" : ""}><span class="hc">${esc(t.code || "–")}</span><span>${esc(t.title)}</span>${t.empty ? "<em>prázdny</em>" : ""}</label>`;
+    }).join("") || `<div class="empty">Žiadny priečinok sa nenašiel.</div>`;
+  };
+  list.addEventListener("change", async e => {
+    if (e.target.name !== "t") return;
+    const my = ++seq; sel = T[e.target.value]; err(); ready = !sel.years; q("[data-y]").hidden = !sel.years; check();
+    q("[data-to]").hidden = false; q("[data-to]").innerHTML = `Uloží sa do: <b>${esc([sel.lib, [sel.code, sel.title].filter(Boolean).join(" ")].join(" › "))}</b>`;
+    if (!sel.years) return;
+    q("[name=y]").innerHTML = "";
+    let have = []; try { have = (await S.dirs(sel.lib, sel.path)).map(i => i.name).filter(n => /^\d{4}(-\d{4})?$/.test(n)); } catch (x) { console.error(x); }
+    if (my !== seq) return;
+    const cal = have.length ? have.every(n => n.length === 4) : /^G[AU]/.test(sel.code);  // účtovníctvo sa vedie podľa kalendárnych rokov
+    const now = cal ? String(YEAR) : schoolYear(), y0 = Number(now.slice(0, 4)), opts = new Set(have);
+    for (let y = y0 + 1; y >= 1995; y--) opts.add(cal ? String(y) : `${y}-${y + 1}`);
+    q("[name=y]").innerHTML = [...opts].sort().reverse().map(o => `<option${o === now ? " selected" : ""}>${o}</option>`).join("");
+    ready = true; check();
+  });
+  q("[name=q]").addEventListener("input", draw);
+  q("[name=q]").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
+  q("[name=f]").addEventListener("change", () => { err(); check(); });
+  q("[data-no]").addEventListener("click", () => d.close());
+  d.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+  d.addEventListener("close", () => { const n = $("note"); if (n && d.contains(n)) document.body.appendChild(n); d.remove(); });
+  q("form").addEventListener("submit", async e => {
+    e.preventDefault(); if (ok.disabled) return;
+    if (S.demo) return note("V ukážke sa nenahráva.");
+    const t = sel, y = t.years ? q("[name=y]").value : "", path = t.path + (y ? "/" + y : ""), reg = q("[name=r]").checked, files = [...q("[name=f]").files], nums = [], dup = [], bad = [];
+    busy = true; check(); q("[data-no]").disabled = true; err();
+    for (const [k, f] of files.entries()) {
+      ok.textContent = files.length > 1 ? `Ukladám ${k + 1}/${files.length}…` : "Ukladám…";
+      try {
+        const up = await S.upload(t.lib, path, f.name, f, true); nums.push(up.arch || f.name);
+        const vals = {...(t.code && y ? {cs: `${t.code}/${y}`} : {}), ...(reg ? {reg: true} : {})};
+        if (Object.keys(vals).length) await S.setFields(t.lib, up.parentReference?.driveId, up.id, vals).catch(x => { console.error("[archiv] stĺpce", x); bad.push(`${f.name} (uložený, ale bez značky${reg ? " a bez označenia pre EduPage" : ""})`); });
+      } catch (x) { console.error(x); x.status === 409 ? dup.push(f.name) : bad.push(f.name + (x.status === 403 ? " (nemáte právo)" : "")); }
+    }
+    busy = false; ok.textContent = "Uložiť"; q("[data-no]").disabled = false;
+    const go = route(t.lib, path), open = () => { if (location.hash === go) router(); else location.hash = go; };
+    if (!dup.length && !bad.length) { d.close(); note(`✓ Uložené: ${nums.join(", ")}.` + (reg ? " V EduPage sa zaeviduje nasledujúci pracovný deň ráno." : "")); return open(); }
+    err([nums.length ? `Uložené: ${nums.join(", ")}.` : "", dup.length ? `V priečinku už je súbor s rovnakým názvom, neprepísal sa: ${dup.join(", ")}. Premenujte ho a skúste znova.` : "", bad.length ? `Skontrolujte: ${bad.join(", ")}.` : ""].filter(Boolean).join(" "));
+    q("[name=f]").value = ""; check();
+  });
+  document.body.appendChild(d); d.showModal();
+  saveTargets().then(r => { T = r; draw(); }).catch(e => { console.error(e); list.innerHTML = `<div class="empty">Priečinky sa nepodarilo načítať.</div>`; });
 }
 async function markPending(it, on) {
   if (!it) return;
