@@ -442,3 +442,21 @@ body.hassel main,body.hassel #view{padding-bottom:70px}
   #selN{flex-basis:100%;text-align:center}
   body.hassel #note{bottom:120px}
 }
+
+/* inšpekcia */
+.insbar{display:flex;align-items:center;gap:14px;margin-top:14px;padding:16px 20px;border-radius:var(--rL);background:var(--card);box-shadow:var(--shadowS);color:var(--ink);text-decoration:none}
+.insbar .pi{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--sage);color:var(--head);font-weight:800;font-size:19px}
+.insbar .pt{flex:1;display:flex;flex-direction:column}
+.insbar .sub{font-size:13px;color:var(--mute)}
+.insbar .more{font-size:13px;font-weight:700;color:var(--accD)}
+.inslist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:16px}
+.inscard{display:flex;flex-direction:column;gap:4px;padding:20px 22px;color:var(--ink);text-decoration:none}
+.inscard>b{font-size:17px;color:var(--head)}
+.inscard small{color:var(--mute)}
+.insn{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:10px;font-size:14px}
+.insdl{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.insbar .more::after{content:" ›"!important}
+.insbar .pt>b{color:var(--head)}
+dialog.ins label{display:block;margin-top:12px;font-size:13px;font-weight:600;color:var(--mute)}
+dialog.ins input,dialog.ins select{display:block;width:100%;margin-top:4px;font:inherit;font-size:16px;color:var(--ink);padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+dialog.ins .small{margin-top:12px;font-size:13px;color:var(--mute)}

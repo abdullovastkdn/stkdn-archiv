@@ -42,6 +42,10 @@ const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísan�
 const COLS = {sig: "Podpis", signer: "Podpisal", cs: "CisloSpisu", rok: "RokVyradenia", orig: "OriginalUlozeny", osoba: "Osoba", dat: "DatumDokumentu",
               arch: "ArchivneCislo", edu: "CisloEduPage", pred: "CisloPredpisu", lehota: "LehotaUlozenia", reg: "ZaevidovatEduPage"};
 const PREFIX = {"Archív": "ARCH", "Dôverné": "DOV"};
+const INS = {lib: "Archív", path: "A_Agenda-riadenia/AJ_Spravy-Statnej-skolskej-inspekcie-a-stat", rec: "_odovzdane.json"};  // každá inšpekcia = podpriečinok; rec = zoznam odkazov na odovzdané dokumenty (portál ho skrýva)
+
+async function inChunks(list, n, fn) { const out = []; for (let k = 0; k < list.length; k += n) out.push(...await Promise.all(list.slice(k, k + n).map(fn))); return out; }
+const same = (a, b) => { if (a.byteLength !== b.byteLength) return false; const x = new Uint8Array(a), y = new Uint8Array(b); return x.every((v, k) => v === y[k]); };
 
 /* ---------- zdroj údajov: Microsoft Graph ---------- */
 function liveSource(pca, account) {
@@ -88,7 +92,7 @@ function liveSource(pca, account) {
   const toItem = (lib, it) => ({
     id: it.id, driveId: it.parentReference?.driveId, parentId: it.parentReference?.id, lib, name: it.name, folder: !!it.folder,
     childCount: it.folder?.childCount, size: it.size, modified: it.lastModifiedDateTime,
-    by: it.lastModifiedBy?.user?.displayName, webUrl: it.webUrl, f: fieldsOf(lib, it.listItem?.fields)
+    by: it.lastModifiedBy?.user?.displayName, webUrl: it.webUrl, hash: it.file?.hashes?.quickXorHash, f: fieldsOf(lib, it.listItem?.fields)
   });
   return {
     demo: false,
@@ -147,7 +151,7 @@ function liveSource(pca, account) {
         const r = h.resource, p = parentOfUrl(r.webUrl), l = libs.find(x => x.id === r.parentReference?.driveId);
         return {id: r.id, driveId: r.parentReference?.driveId, name: r.name, folder: !!r.folder, webUrl: r.webUrl, modified: r.lastModifiedDateTime,
                 snippet: h.summary || "", lib: p?.lib || l?.name, path: p?.path || ""};
-      }).filter(x => x.lib && !String(x.path).startsWith(WORK));
+      }).filter(x => x.lib && !String(x.path).startsWith(WORK) && x.name !== INS.rec);
     },
     async recent(n) {
       let r = [];
@@ -161,7 +165,7 @@ function liveSource(pca, account) {
             const p = parentOfRef(i.fields?.FileRef, i.driveItem.webUrl);
             r.push({id: i.driveItem.id, driveId: i.driveItem.parentReference?.driveId, name: i.driveItem.name, webUrl: i.driveItem.webUrl,
                     modified: i.driveItem.lastModifiedDateTime, lib: l.name, path: p?.path || ""});
-            if (r[r.length - 1].path.startsWith(WORK)) r.pop();
+            if (r[r.length - 1].path.startsWith(WORK) || i.driveItem.name === INS.rec) r.pop();
           }
         }
       }
@@ -233,7 +237,7 @@ function liveSource(pca, account) {
           const fl = ["FileLeafRef", "FileRef", "FSObjType", m.arch, m.cs, m.edu, m.pred].filter(Boolean).join(",");
           const items = await all(`/sites/${site.id}/lists/${l.listId}/items?$expand=fields($select=${fl}),driveItem($select=id,name,webUrl,lastModifiedDateTime,parentReference)&$top=500`, {}, 5000);
           for (const i of items) {
-            if (String(i.fields?.FSObjType) !== "0" || !i.driveItem) continue;
+            if (String(i.fields?.FSObjType) !== "0" || !i.driveItem || i.driveItem.name === INS.rec) continue;
             const p = parentOfRef(i.fields?.FileRef, i.driveItem.webUrl), f = fieldsOf(l.name, i.fields);
             rows.push({id: i.driveItem.id, driveId: i.driveItem.parentReference?.driveId, name: i.driveItem.name, webUrl: i.driveItem.webUrl,
                        modified: i.driveItem.lastModifiedDateTime, lib: l.name, path: p?.path || "", f,
@@ -293,6 +297,80 @@ function liveSource(pca, account) {
       if (!Object.keys(body).length) throw new Error("Stĺpce Podpis/Podpísal v knižnici chýbajú.");
       return graph(`/drives/${driveId}/items/${itemId}/listItem/fields`, {method: "PATCH", body});
     },
+    /* inšpekcie: v priečinku AJ má každá svoj podpriečinok; odovzdané dokumenty sú len odkazy (id + verzia), nie kópie */
+    async insRead(id) {
+      const l = libs.find(x => x.name === INS.lib);
+      let j; try { j = await graph(`/drives/${l.id}/root:/${encPath(`${INS.path}/${id}/${INS.rec}`)}?$select=id,content.downloadUrl`); }
+      catch (e) { if (e.status === 404) return {v: 1, given: []}; throw e; }
+      const r = await fetch(j["@microsoft.graph.downloadUrl"], {cache: "no-store"}); if (!r.ok) throw new Error("download " + r.status);
+      return r.json();
+    },
+    async insWrite(id, rec) {
+      const l = libs.find(x => x.name === INS.lib);
+      const r = await fetch(`${G}/drives/${l.id}/root:/${encPath(`${INS.path}/${id}/${INS.rec}`)}:/content`, {method: "PUT", headers: {Authorization: "Bearer " + await token(), "Content-Type": "application/json"}, body: JSON.stringify(rec, null, 1)});
+      if (!r.ok) throw new Error("upload " + r.status);
+    },
+    async inspections() {
+      const dirs = (await this.children(INS.lib, INS.path)).filter(i => i.folder).sort((a, b) => b.name.localeCompare(a.name, "sk"));
+      return Promise.all(dirs.map(async d => {
+        const [files, rec] = await Promise.all([this.children(INS.lib, INS.path + "/" + d.name), this.insRead(d.name)]);
+        return {id: d.name, title: d.name, got: files.filter(i => !i.folder && !rec.given.some(g => g.id === i.id)), given: rec.given};
+      }));
+    },
+    async inspection(id) {
+      const [files, rec] = await Promise.all([this.children(INS.lib, INS.path + "/" + id), this.insRead(id)]);
+      const given = await inChunks(rec.given, 8, async g => {
+        let it = null;
+        const get = async (d, i) => graph(`/drives/${d}/items/${i}?$expand=listItem($expand=fields)`);
+        try { it = await get(g.driveId, g.id); }
+        catch (e) {
+          if (e.status !== 404 && e.status !== 403) throw e;
+          const r = g.arch && (await this.rows()).find(x => x.f.arch === g.arch);  // dokument presunutý do inej knižnice – nájde sa podľa archívneho čísla
+          if (r) try { it = await get(r.driveId, r.id); } catch {}
+        }
+        if (!it) return {...g, doc: null};
+        const doc = toItem(g.lib, it), p = parentOfUrl(it.webUrl);
+        const ref = decodeURIComponent(String(it.parentReference?.path || "").replace(/^.*?root:\/?/, ""));
+        doc.lib = libs.find(l => l.id === it.parentReference?.driveId)?.name || p?.lib || g.lib; doc.path = ref;
+        const last = g.sent[g.sent.length - 1];
+        return {...g, doc, changed: !last || (last.hash && last.hash === doc.hash) ? null : doc.modified};
+      });
+      return {id, title: id, got: files.filter(i => !i.folder && !rec.given.some(g => g.id === i.id)), given};
+    },
+    async insAdd(id, items, date) {  // zapíše, ktorá verzia platila v deň odovzdania; bez dátumu = pripravené, zatiaľ neodovzdané
+      const add = await inChunks(items, 4, async it => {
+        if (!date) return {driveId: it.driveId, id: it.id, lib: it.lib, arch: it.f?.arch || "", name: it.lib === "Dôverné" ? "" : it.name, sent: []};
+        const [cur, vs] = await Promise.all([graph(`/drives/${it.driveId}/items/${it.id}?$expand=listItem($expand=fields)`), all(`/drives/${it.driveId}/items/${it.id}/versions`)]);
+        const doc = toItem(it.lib, cur), end = new Date(date + "T23:59:59");
+        const v = vs.find(x => new Date(x.lastModifiedDateTime) <= end);
+        if (!v) return {name: it.name, none: true};  // v ten deň dokument v archíve ešte nebol
+        let hash = doc.hash;
+        if (v.id !== vs[0].id && !same(await (await this.versionBlob(doc, v.id)).arrayBuffer(), await (await this.getBlob(doc)).arrayBuffer())) hash = "";
+        return {driveId: it.driveId, id: it.id, lib: it.lib, arch: doc.f.arch || "", name: it.lib === "Dôverné" ? "" : doc.name, sent: [{date, ver: v.id, hash}]};
+      });
+      const rec = await this.insRead(id), ok = add.filter(a => !a.none);
+      for (const a of ok) {
+        const g = rec.given.find(x => x.id === a.id && x.driveId === a.driveId);
+        if (!g) rec.given.push(a);
+        else if (a.sent.length) { g.sent = [...g.sent.filter(x => x.date !== date), a.sent[0]].sort((x, y) => x.date.localeCompare(y.date)); g.name = a.name; }
+      }
+      if (ok.length) await this.insWrite(id, rec);
+      return {ok: ok.length, none: add.filter(a => a.none).map(a => a.name)};
+    },
+    async insDate(id, items, from, to) {  // list nahraný do archívu až po odoslaní: verzia je dnešná, dátum skutočný
+      const rec = await this.insRead(id);
+      for (const g of rec.given) if (items.some(x => x.id === g.id)) for (const s of g.sent) if (s.date === from) s.date = to;
+      await this.insWrite(id, rec);
+    },
+    async insRemove(id, g) {
+      const rec = await this.insRead(id); rec.given = rec.given.filter(x => !(x.id === g.id && x.driveId === g.driveId));
+      await this.insWrite(id, rec);
+    },
+    async versionBlob(it, ver) {
+      if (await this.curVersion(it) === ver) return this.getBlob(it);  // obsah aktuálnej verzie Graph cez /versions nevydáva
+      const r = await fetch(`${G}/drives/${it.driveId}/items/${it.id}/versions/${encodeURIComponent(ver)}/content`, {headers: {Authorization: "Bearer " + await token()}});
+      if (!r.ok) throw new Error("version " + r.status); return r.blob();
+    },
     async pending() {
       const out = [];
       for (const l of libs) {
@@ -343,6 +421,8 @@ function demoSource() {
     async recent(n) { return [...files].sort((a, b) => new Date(b.modified) - new Date(a.modified)).slice(0, n); },
     async discard(y) { return files.filter(f => f.f.rok <= y).map(f => ({...f, rok: f.f.rok, cs: f.f.cs})); },
     async download() { return null; },
+    async inspections() { return D.inspections || []; },
+    async inspection(id) { return (D.inspections || []).find(x => x.id === id); },
     async pending() { return files.filter(f => f.f.sig === "Čaká na podpis"); },
     async signOut() { ss.set("stkdnDemo", null); location.hash = ""; location.reload(); }
   };
@@ -449,6 +529,7 @@ async function home() {
   <div class="keys predk">
     <details class="box key wide pred" id="kPred"><summary><span class="pi">§</span><span class="pt"><b>Smernice a predpisy školy</b><span class="sub">Načítavam…</span></span><span class="more">zobraziť všetky</span></summary><div class="kb cols"><div class="empty">Načítavam…</div></div></details>
   </div>
+  <a class="insbar" id="kIns" href="#/inspekcia" hidden><span class="pi">✓</span><span class="pt"><b>Inšpekcia</b><span class="sub"></span></span><span class="more">otvoriť</span></a>
   <div class="bottom">
     <section class="box recent"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
     <section class="box"><h2><span>Na vyradenie v roku ${YEAR}</span><small><a href="#/vyradenie">celý zoznam</a></small></h2><div id="vyr"><div class="empty">Načítavam…</div></div></section>
@@ -472,6 +553,11 @@ async function home() {
     $("kPred").querySelector(".kb").innerHTML = r.length ? r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("") : `<div class="empty">Zatiaľ žiadne predpisy s číslom.</div>`;
     $("kPred").querySelector(".kb").insertAdjacentHTML("afterend", `<a class="fopen" href="${route("Archív", "A_Agenda-riadenia/AC_Interne-riadiace-akty")}">Otvoriť priečinok AC – Interné riadiace akty (smernice) ›</a>`);
   }).catch(() => { $("kPred").querySelector(".sub").textContent = "Zoznam sa nepodarilo načítať."; $("kPred").querySelector(".kb").innerHTML = ""; });
+  if (S.inspections) S.inspections().then(r => {
+    const l = r[0];
+    $("kIns").querySelector(".sub").textContent = !l ? "Zatiaľ žiadna inšpekcia." : `${insTitle(l)} · od inšpekcie ${plural(l.got.length, "dokument", "dokumenty", "dokumentov")} · odovzdané ${plural(insSent(l).length, "dokument", "dokumenty", "dokumentov")}`;
+    $("kIns").hidden = false;
+  }).catch(e => console.error(e));
   S.recent(12).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
    .catch(() => { $("rec").innerHTML = `<div class="empty">Zoznam sa nepodarilo načítať.</div>`; });
   S.discard(YEAR).then(r => {
@@ -676,6 +762,104 @@ async function search(q) {
   bindSel(r.filter(i => !i.folder));
 }
 
+/* ---------- inšpekcia: čo poslala inšpekcia (súbory) a čo sme odovzdali (odkazy, nie kópie) ---------- */
+// given[]: {doc: aktuálny dokument v jeho priečinku, sent: [{date, ver}]} – jeden dokument = jeden riadok, aj keď sa odovzdal viackrát
+const insLast = g => g.sent[g.sent.length - 1];
+const insSent = i => i.given.filter(g => g.sent.length);
+const insTitle = i => i.title.replace(/^\d{4}-\d{2} /, "");
+function ask(html, onOk) {  // malé okno; onOk vráti false, ak sa má okno nechať otvorené
+  const d = document.createElement("dialog"); d.className = "pick ins";
+  d.innerHTML = `<form method="dialog">${html}<div class="row"><button class="btn sm" type="submit">Uložiť</button><button class="btn ghost sm" type="button" data-no>Zrušiť</button></div></form>`;
+  d.querySelector("[data-no]").addEventListener("click", () => d.close());
+  d.querySelector("form").addEventListener("submit", async e => {
+    e.preventDefault(); const b = d.querySelector("[type=submit]"); b.disabled = true;
+    try { if (await onOk(d) !== false) d.close(); } catch (x) { console.error(x); note("Nepodarilo sa uložiť."); } finally { b.disabled = false; }
+  });
+  d.addEventListener("close", () => { const n = $("note"); if (n && d.contains(n)) document.body.appendChild(n); d.remove(); });  // hlásenie ostane viditeľné aj po zatvorení okna
+  document.body.appendChild(d); d.showModal();
+}
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const insNew = `<label>Názov <input name="n" maxlength="60" placeholder="napr. Školská inšpekcia" required></label><label>Mesiac kontroly <input name="m" type="month" value="${today().slice(0, 7)}" required></label>`;
+const insId = d => { const n = d.querySelector("[name=n]").value.replace(/["*:<>?\/\\|#%]/g, " ").replace(/\s+/g, " ").replace(/^[\s_.~]+|[\s.]+$/g, ""), m = d.querySelector("[name=m]").value; return n && /^\d{4}-\d{2}$/.test(m) ? `${m} ${n}` : ""; };
+async function insCreate(d) {
+  const id = insId(d); if (!id) { note("Doplňte názov a mesiac."); return ""; }
+  if (!(await S.inspections()).some(i => i.id === id)) await S.insWrite(id, {v: 1, given: []});
+  return id;
+}
+async function handOver() {  // vybrané dokumenty → zoznam odovzdaných inšpekcii
+  const items = [...SEL.values()]; if (!items.length) return;
+  if (S.demo) return note("V ukážke sa neukladá.");
+  let list; try { list = await S.inspections(); } catch (e) { console.error(e); return note("Zoznam inšpekcií sa nepodarilo načítať."); }
+  ask(`<p><b>Odovzdané inšpekcii: ${esc(plural(items.length, "dokument", "dokumenty", "dokumentov"))}</b></p>
+    <label>Inšpekcia <select name="i">${list.map(i => `<option value="${esc(i.id)}">${esc(i.title)}</option>`).join("")}<option value="">+ nová inšpekcia</option></select></label>
+    <div data-new${list.length ? " hidden" : ""}>${list.length ? insNew.replace(/ required/g, "") : insNew}</div>
+    <label>Dátum odovzdania <input name="d" type="date" value="${today()}" max="${today()}" required></label>
+    <p class="small">Dokumenty sa nekopírujú. Uloží sa len odkaz a verzia, ktorá platila v tento deň.</p>`, async d => {
+    const id = d.querySelector("[name=i]").value || await insCreate(d); if (!id) return false;
+    note("Ukladám…");
+    const r = await S.insAdd(id, items, d.querySelector("[name=d]").value);
+    if (r.none.length) note(`Nepridané – v ten deň ešte neboli v archíve: ${r.none.join(", ")}`); else note("✓ Uložené v zozname odovzdaných.");
+    if (r.ok) { SEL.clear(); selBar(); const h = "#/inspekcia/" + encodeURIComponent(id); if (location.hash === h) router(); else location.hash = h; }
+  });
+  const dl = document.querySelector("dialog.ins"); dl.querySelector("[name=i]").addEventListener("change", e => { dl.querySelector("[data-new]").hidden = !!e.target.value; });
+}
+async function inspectionsPage() {
+  crumbs([["Inšpekcia", null]]);
+  loading();
+  let r;
+  try { r = await S.inspections(); } catch (e) { return fail(e); }
+  view.innerHTML = `<div class="fh"><h2>Inšpekcia</h2><span class="grow"></span><button class="btn sm" type="button" id="insNew">Nová inšpekcia</button></div>
+  ${r.length ? `<div class="inslist">${r.map(i => `<a class="box inscard" href="#/inspekcia/${encodeURIComponent(i.id)}"><b>${esc(insTitle(i))}</b><small>${esc(i.id.slice(0, 7).split("-").reverse().join("/"))}</small>
+      <span class="insn"><span><b>${i.got.length}</b> od inšpekcie</span><span><b>${insSent(i).length}</b> odovzdané</span></span></a>`).join("")}</div>` : `<div class="state">Zatiaľ žiadna inšpekcia.</div>`}`;
+  $("insNew").addEventListener("click", () => S.demo ? note("V ukážke sa neukladá.") : ask(`<p><b>Nová inšpekcia</b></p>${insNew}`, async d => { const id = await insCreate(d); if (!id) return false; location.hash = "#/inspekcia/" + encodeURIComponent(id); }));
+}
+async function inspectionPage(id) {
+  crumbs([["Inšpekcia", "#/inspekcia"], [id, null]]);
+  loading();
+  let i;
+  try { i = await S.inspection(id); } catch (e) { return fail(e); }
+  if (!i) return fail({status: 404});
+  crumbs([["Inšpekcia", "#/inspekcia"], [insTitle(i), null]]);
+  const icon = n => `<span class="ic">${esc((n.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>`;
+  const z = i.given.filter(g => g.doc && g.changed).length;
+  const where = d => [d.lib, ...(d.path || "").split("/").filter(Boolean).map(s => { const n = info(s); return /^[A-Z]/.test(n.code) ? n.code : /^\d{4}-\d{4}$/.test(s) ? s.replace("-", "/") : /^\d{4}-\d{2} /.test(s) ? s.slice(8) : n.title; })].join(" › ");
+  view.innerHTML = `<div class="fh"><h2>${esc(insTitle(i))}</h2></div>
+  <h3 class="sec"><span>1. Od inšpekcie</span><small>správy, protokoly a listy, ktoré nám poslali</small></h3>
+  ${i.got.length ? `<table><thead><tr><th>Dokument</th><th>Dátum</th><th></th></tr></thead><tbody>${i.got.map(d => `<tr><td class="nm">${openLink(d)}${icon(d.name)}${esc(d.name)}</a></td><td class="num" data-l="Dátum">${esc(fmtD(d.f.dat || d.modified))}</td><td><div class="acts"><button class="btn ghost sm" type="button" data-dl="${esc(d.id)}">Stiahnuť</button></div></td></tr>`).join("")}</tbody></table>` : `<div class="state">Zatiaľ nič.</div>`}
+  <div class="insdl"><button class="btn sm" type="button" id="insUp">Nahrať dokument od inšpekcie</button></div>
+  <h3 class="sec"><span>2. Odovzdané inšpekcii</span><small>zoznam odkazov – dokumenty ostávajú vo svojich priečinkoch</small></h3>
+  ${z ? `<p class="lead">Po odovzdaní sa ${z === 1 ? "zmenil 1 dokument" : z < 5 ? `zmenili ${z} dokumenty` : `zmenilo ${z} dokumentov`}. Názov otvorí vždy aktuálny dokument, vedľa nájdete presne tú verziu, ktorú dostala inšpekcia.</p>` : ""}
+  ${i.given.length ? `<table class="instab"><thead><tr><th>Dokument (aktuálny)</th><th>Odovzdané</th><th>Stav dnes</th><th></th></tr></thead><tbody>${i.given.map((g, n) => `<tr><td class="nm">${g.doc ? `${openLink(g.doc)}${icon(g.doc.name)}${esc(g.doc.name)}</a><small><a href="${route(g.doc.lib, g.doc.path)}">${esc(where(g.doc))}</a></small>` : `${esc(g.name || "dôverný dokument")}${g.arch ? `<small>${esc(g.arch)}</small>` : ""}`}</td>
+    <td class="num" data-l="Odovzdané">${g.sent.map(s => esc(fmtD(s.date))).join("<br>") || "–"}</td>
+    <td data-l="Stav dnes">${!g.doc ? `<span class="k d">nedostupný – vymazaný alebo bez oprávnenia</span>` : !g.sent.length ? `<span class="k">pripravené, zatiaľ neodovzdané</span>` : g.changed ? `<span class="k y">zmenené ${esc(fmtD(g.changed))}</span>` : `<span class="k ok">✓ bez zmeny</span>`}</td>
+    <td><div class="acts">${g.doc && g.changed ? `<button class="btn ghost sm" type="button" data-ver="${n}">Odovzdaná verzia</button>` : ""}${g.doc && (g.changed || !g.sent.length) ? `<button class="btn ghost sm" type="button" data-sent="${n}">${g.sent.length ? "Odovzdané znova" : "Označiť ako odovzdané"}</button>` : ""}<button class="out sm" type="button" data-rm="${n}" title="Odstráni len odkaz zo zoznamu, dokument ostane v archíve">odobrať</button></div></td></tr>`).join("")}</tbody></table>
+  <div class="insdl"><button class="btn sm" type="button" data-own>Nahrať náš list inšpekcii</button><button class="btn ghost sm" type="button" data-zip="now">Stiahnuť aktuálne (ZIP)</button><button class="btn ghost sm" type="button" data-zip="sent">Stiahnuť tak, ako boli odovzdané (ZIP)</button></div>`
+    : `<div class="state">Zatiaľ nič. V priečinku alebo vo výsledkoch hľadania označte dokumenty a dole stlačte „Odovzdané inšpekcii“.</div><div class="insdl"><button class="btn sm" type="button" data-own>Nahrať náš list inšpekcii</button></div>`}`;
+  const on = (sel, fn) => view.querySelectorAll(sel).forEach(b => b.addEventListener("click", () => S.demo ? note("V ukážke sa súbory nesťahujú ani neukladajú.") : fn(b)));
+  const sentName = g => g.doc.name.replace(/(\.[^.]*)?$/, ` (odovzdané ${insLast(g).date})$1`);
+  on("#insUp", () => pickFiles(true, fs => uploadNew(INS.lib, INS.path + "/" + id, fs)));
+  const askDate = (title, save, req) => ask(`<p><b>${esc(title)}</b></p><label>Dátum odovzdania <input name="d" type="date" max="${today()}"${req ? ` value="${today()}" required` : ""}></label>${req ? "" : `<p class="small">Ak ešte nie je odovzdaný, nechajte dátum prázdny.</p>`}`, async d => {
+    const r = await save(d.querySelector("[name=d]").value);
+    if (r?.none?.length) { note(`V ten deň ešte neboli v archíve: ${r.none.join(", ")}`); return false; }
+    note("✓ Uložené."); router();
+  });
+  on("[data-own]", () => pickFiles(true, fs => {
+    const up = [];  // nahrané raz, aj keď sa uloženie zopakuje s iným dátumom
+    askDate("Náš list inšpekcii: " + fs.map(f => f.name).join(", "), async date => {
+      while (up.length < fs.length) { const f = fs[up.length]; note(`Nahrávam: ${f.name}`); const u = await S.upload(INS.lib, INS.path + "/" + id, f.name, f); up.push({id: u.id, driveId: u.parentReference?.driveId, lib: INS.lib, name: u.name, f: {arch: u.arch}}); }
+      return S.insAdd(id, up, date && date < today() ? today() : date).then(r => date && date < today() ? S.insDate(id, up, today(), date).then(() => r) : r);
+    });
+  }));
+  on("[data-sent]", b => { const g = i.given[b.dataset.sent]; askDate("Odovzdané: " + g.doc.name, date => S.insAdd(id, [g.doc], date), true); });
+  on("[data-dl]", b => download(i.got.find(d => d.id === b.dataset.dl), true));
+  on("[data-ver]", async b => { const g = i.given[b.dataset.ver]; note("Sťahujem…"); try { saveBlob(await S.versionBlob(g.doc, insLast(g).ver), sentName(g)); } catch (e) { console.error(e); note("Odovzdaná verzia sa už v histórii súboru nenašla."); } });
+  on("[data-rm]", b => { const g = i.given[b.dataset.rm]; ask(`<p><b>Odobrať zo zoznamu odovzdaných?</b></p><p class="small">${esc(g.doc?.name || g.name || g.arch)} – dokument ostane v archíve, zmizne len odkaz a záznam o odovzdaní.</p>`, async () => { await S.insRemove(id, g); router(); }); });
+  on("[data-zip]", b => {
+    const sent = b.dataset.zip === "sent", gs = i.given.filter(g => g.doc && (!sent || g.sent.length)); if (!gs.length) return note("Zatiaľ nič nebolo odovzdané.");
+    zipItems(gs.map(g => ({...g.doc, name: sent ? sentName(g) : g.doc.name, src: g})), b, `Inspekcia-${id.slice(0, 7)}-${sent ? "odovzdane" : "aktualne"}`, it => sent ? S.versionBlob(it.src.doc, insLast(it.src).ver) : S.getBlob(it));
+  });
+}
+
 async function discardPage() {
   crumbs([["Na vyradenie", null]]);
   loading();
@@ -732,9 +916,10 @@ function selBar() {
   let bar = $("selbar");
   if (!bar) {
     bar = document.createElement("div"); bar.id = "selbar"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "Vybrané súbory");
-    bar.innerHTML = `<span id="selN"></span><button class="btn sm" type="button" id="selDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="selClr">Zrušiť výber</button>`;
+    bar.innerHTML = `<span id="selN"></span><button class="btn sm" type="button" id="selDl">Stiahnuť</button><button class="btn ghost sm" type="button" id="selIns">Odovzdané inšpekcii</button><button class="btn ghost sm" type="button" id="selClr">Zrušiť výber</button>`;
     document.body.appendChild(bar);
     $("selDl").addEventListener("click", downloadZip);
+    $("selIns").addEventListener("click", handOver);
     $("selClr").addEventListener("click", () => { SEL.clear(); view.querySelectorAll("[data-sel]").forEach(b => { b.checked = false; b.closest("tr")?.classList.remove("sel"); }); const a = $("selAll"); if (a) { a.checked = false; a.indeterminate = false; } selBar(); });
   }
   const n = SEL.size, sz = [...SEL.values()].reduce((t, i) => t + (i.size || 0), 0);
@@ -746,24 +931,30 @@ async function downloadZip() {
   const items = [...SEL.values()]; if (!items.length) return;
   if (items.length === 1) return download(items[0], true);
   if (S.demo) return note("V ukážke sa súbory nesťahujú – po prihlásení sa stiahne skutočný ZIP.");
-  const btn = $("selDl"); btn.disabled = true;
+  await zipItems(items, $("selDl"), "Archiv-STKDN"); selBar();
+}
+function saveBlob(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; a.rel = "noopener"; a.style.display = "none";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000);
+}
+async function zipItems(items, btn, prefix, blobOfItem = it => S.getBlob(it)) {
+  const label = btn.textContent; btn.disabled = true;
   const files = [], used = new Set(), failed = [];
   try {
     for (let k = 0; k < items.length; k++) {
       const it = items[k]; btn.textContent = `Sťahujem ${k + 1} / ${items.length}…`;
       let name = String(it.name || "dokument").replace(/[\\/:*?"<>|]/g, "_");
       if (used.has(name.toLowerCase())) { const m = /^(.*?)(\.[^.]*)?$/.exec(name); let c = 2; while (used.has(`${m[1]} (${c})${m[2] || ""}`.toLowerCase())) c++; name = `${m[1]} (${c})${m[2] || ""}`; }
-      try { files.push({name, data: new Uint8Array(await (await S.getBlob(it)).arrayBuffer()), date: it.modified ? new Date(it.modified) : new Date()}); used.add(name.toLowerCase()); }
+      try { files.push({name, data: new Uint8Array(await (await blobOfItem(it)).arrayBuffer()), date: it.modified ? new Date(it.modified) : new Date()}); used.add(name.toLowerCase()); }
       catch (e) { console.error(e); failed.push(it.name); }
     }
     if (!files.length) throw new Error("nothing downloaded");
     const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const u = URL.createObjectURL(makeZip(files)), a = document.createElement("a");
-    a.href = u; a.download = `Archiv-STKDN-${stamp}.zip`; a.rel = "noopener"; a.style.display = "none";
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000);
+    saveBlob(makeZip(files), `${prefix}-${stamp}.zip`);
     note(failed.length ? `ZIP stiahnutý, ale ${plural(failed.length, "súbor sa nepodarilo", "súbory sa nepodarilo", "súborov sa nepodarilo")} pridať: ${failed.join(", ")}` : `✓ Stiahnuté v ZIP: ${plural(files.length, "súbor", "súbory", "súborov")}`);
   } catch (e) { console.error(e); note("Súbory sa nepodarilo stiahnuť."); }
-  finally { btn.disabled = false; selBar(); }
+  finally { btn.disabled = false; btn.textContent = label; }
 }
 // jednoduchý ZIP bez kompresie (PDF a Office sú už skomprimované); názvy v UTF-8, aby ostala diakritika
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -963,6 +1154,8 @@ function router() {
   window.scrollTo(0, 0);
   if (h.startsWith("k/")) { const [lib, ...rest] = h.slice(2).split("/"); return folder(decodeURIComponent(lib), decPath(rest.join("/"))); }
   if (h.startsWith("hladat/")) return search(decodeURIComponent(h.slice(7)));
+  if (S.inspections && h === "inspekcia") return inspectionsPage();
+  if (S.inspections && h.startsWith("inspekcia/")) return inspectionPage(decodeURIComponent(h.slice(10)));
   if (h === "vyradenie") return discardPage();
   if (h === "na-podpis") return pendingPage();
   return home();
