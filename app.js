@@ -54,9 +54,12 @@ const ICONS = {
   "T": '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/>',
   "V": '<path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/>',
   "Y": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
-  "Z": '<path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 10h8"/><path d="M8 18h8"/><path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>'
+  "Z": '<path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 10h8"/><path d="M8 18h8"/><path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>',
+  "predpisy": '<path d="M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+  "inspekcia": '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>'
 };
-const secIcon = (name, n) => { const p = ICONS[name] || (n.section && ICONS[n.code]); return p ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>` : ""; };
+const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const secIcon = (name, n) => { const p = ICONS[name] || (n.section && ICONS[n.code]); return p ? svg(p) : ""; };
 
 /* ---------- stĺpce v SharePointe (interné názvy) a predpony archívneho čísla ---------- */
 const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísaných PDF (portál ho nezobrazuje)
@@ -574,45 +577,37 @@ async function zapBox() {
 async function home() {
   crumbs([]);
   const libs = S.libs();
-  view.innerHTML = `<div class="savebar"><button class="btn" type="button" id="saveDoc">Uložiť dokument</button></div><div id="pend"></div>
-  <h3 class="sec"><span>Najpoužívanejšie priečinky</span></h3>
+  view.innerHTML = `<h3 class="sec"><span>Najpoužívanejšie priečinky</span></h3>
   <div class="keys folds">
     <details class="box key fcard" id="kSkvp"><summary><span class="fi"></span><h2><span>${esc(KEY.skvp.title)}</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
     <details class="box key fcard" id="kPor"><summary><span class="fi"></span><h2><span>${esc(KEY.por.title)}</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
     <details class="box key fcard" id="kZap"><summary><span class="fi"></span><h2><span>Zápisnice</span><small></small></h2><span class="sub">Načítavam…</span></summary><div class="kb"><div class="empty">Načítavam…</div></div></details>
   </div>
   <div id="secs"></div>
-  <div class="keys predk">
-    <details class="box key wide pred" id="kPred"><summary><span class="pi">§</span><span class="pt"><b>Smernice a predpisy školy</b><span class="sub">Načítavam…</span></span><span class="more">zobraziť všetky</span></summary><div class="kb cols"><div class="empty">Načítavam…</div></div></details>
+  <h3 class="sec"><span>Predpisy a inšpekcia</span></h3>
+  <div class="duo">
+    <a class="sq" id="kPred" href="#/predpisy"><span class="code">${svg(ICONS.predpisy)}</span><b>Smernice a predpisy</b><small>Načítavam…</small></a>
+    <a class="sq ins" id="kIns" href="#/inspekcia" hidden><span class="code">${svg(ICONS.inspekcia)}</span><b>Inšpekcia</b><small></small></a>
   </div>
-  <a class="insbar" id="kIns" href="#/inspekcia" hidden><span class="pi">✓</span><span class="pt"><b>Inšpekcia</b><span class="sub"></span></span><span class="more">otvoriť</span></a>
   <div class="bottom">
     <section class="box recent"><h2><span>Nedávno pridané a upravené</span></h2><div id="rec"><div class="empty">Načítavam…</div></div></section>
     <section class="box"><h2><span>Na vyradenie v roku ${YEAR}</span><small><a href="#/vyradenie">celý zoznam</a></small></h2><div id="vyr"><div class="empty">Načítavam…</div></div></section>
   </div>`;
-  $("saveDoc").addEventListener("click", () => saveDialog());
   S.pending().then(r => {
-    if (!r.length) return;
-    $("pend").innerHTML = `<a class="pendbar" href="#/na-podpis"><b>Čaká na podpis: ${plural(r.length, "dokument", "dokumenty", "dokumentov")}</b><span>otvoriť zoznam ›</span></a>`;
-  }).catch(() => {});
+    $("pendA").classList.toggle("has", !!r.length);
+    $("pendN").textContent = r.length ? plural(r.length, "dokument", "dokumenty", "dokumentov") : "nič nečaká";
+  }).catch(() => { $("pendN").textContent = "zoznam dokumentov"; });
   if (S.libs().some(l => l.name === "Archív")) {
     keyBox("kSkvp", KEY.skvp, tpLink);
     keyBox("kPor", KEY.por);
     zapBox();
   }
   (S.predpisy ? S.predpisy() : Promise.resolve([])).then(r => {
-    const pn = d => { const m = /^(\d+)\/(\d{4})$/.exec(String(d.f.pred || "").trim()); return m ? [Number(m[2]), Number(m[1])] : [0, 0]; };
-    const last = [...r].sort((a, b) => pn(b)[0] - pn(a)[0] || pn(b)[1] - pn(a)[1])[0];
-    const nyr = last ? pn(last)[0] || YEAR : YEAR, next = Math.max(0, ...r.filter(d => pn(d)[0] === nyr).map(d => pn(d)[1])) + 1;
-    $("kPred").querySelector(".sub").innerHTML = r.length
-      ? `${esc(plural(r.length, "platný predpis", "platné predpisy", "platných predpisov"))} · naposledy pridaný <b>${esc(last.f.pred)}</b> ${esc(last.name.replace(/\.[^.]+$/, ""))} · ďalšie voľné číslo <b>${next}/${nyr}</b>`
-      : "Zatiaľ žiadne predpisy s číslom.";
-    $("kPred").querySelector(".kb").innerHTML = r.length ? r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("") : `<div class="empty">Zatiaľ žiadne predpisy s číslom.</div>`;
-    $("kPred").querySelector(".kb").insertAdjacentHTML("afterend", `<a class="fopen" href="${route("Archív", "A_Agenda-riadenia/AC_Interne-riadiace-akty")}">Otvoriť priečinok AC – Interné riadiace akty (smernice) ›</a>`);
-  }).catch(() => { $("kPred").querySelector(".sub").textContent = "Zoznam sa nepodarilo načítať."; $("kPred").querySelector(".kb").innerHTML = ""; });
+    $("kPred").querySelector("small").textContent = r.length ? `${plural(r.length, "platný", "platné", "platných")} · ďalšie voľné číslo ${nextPred(r).next}` : "zatiaľ žiadne";
+  }).catch(() => { $("kPred").querySelector("small").textContent = "zoznam predpisov"; });
   if (S.inspections) S.inspections().then(r => {
     const l = r[0];
-    $("kIns").querySelector(".sub").textContent = !l ? "Zatiaľ žiadna inšpekcia." : `${insTitle(l)} · od inšpekcie ${plural(l.got.length, "dokument", "dokumenty", "dokumentov")} · odovzdané ${plural(insSent(l).length, "dokument", "dokumenty", "dokumentov")}`;
+    $("kIns").querySelector("small").textContent = !l ? "zatiaľ žiadna" : `${insTitle(l)} · odovzdané ${plural(insSent(l).length, "dokument", "dokumenty", "dokumentov")}`;
     $("kIns").hidden = false;
   }).catch(e => console.error(e));
   S.recent(12).then(r => { $("rec").innerHTML = r.length ? r.map(it => rowLine(it, ago(it.modified))).join("") : `<div class="empty">Zatiaľ žiadne dokumenty.</div>`; })
@@ -625,16 +620,15 @@ async function home() {
   for (const l of libs) {
     const box = document.createElement("div");
     const conf = norm(l.name).includes("dover");
-    box.innerHTML = `<h3 class="sec"><span>${conf ? "Dôverné – osobné údaje" : "Celý archív podľa registratúrneho plánu"}</span><small>${S.demo ? "" : `<a href="${esc(l.webUrl)}" target="_blank" rel="noopener noreferrer">otvoriť v SharePointe</a>`}</small></h3><div class="tiles"><div class="empty">Načítavam…</div></div>`;
+    box.innerHTML = `<h3 class="sec tg3"><span>${conf ? "Dôverné – osobné údaje" : "Celý archív podľa registratúrneho plánu"}</span><small>${S.demo ? "" : `<a href="${esc(l.webUrl)}" target="_blank" rel="noopener noreferrer">otvoriť v SharePointe</a>`}</small><span class="swh"></span></h3><div class="tiles"><div class="empty">Načítavam…</div></div>`;
     secs.appendChild(box);
     S.children(l.name, "").then(items => {
       const f = items.filter(i => i.folder).sort((a, b) => a.name.localeCompare(b.name, "sk"));
-      const hid = f.filter(isEmptyDir);
-      box.querySelector(".tiles").innerHTML = f.filter(i => !isEmptyDir(i)).map(i => {
-        const n = info(i.name);
-        return `<a class="tile${conf ? " conf" : ""}" href="${route(l.name, i.name)}"><span class="code">${secIcon(i.name, n) || esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${n.section ? `<span class="zn" title="Značka podľa registratúrneho plánu">${esc(n.code)}</span> · ` : ""}${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
+      box.querySelector(".tiles").innerHTML = f.map(i => {
+        const n = info(i.name), em = isEmptyDir(i);
+        return `<a class="tile${conf ? " conf" : ""}${em ? " isempty" : ""}" href="${route(l.name, i.name)}"><span class="code">${secIcon(i.name, n) || esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${n.section ? `<span title="Značka podľa registratúrneho plánu">${esc(n.code)}</span> · ` : ""}${em ? "prázdny" : i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
       }).join("") || `<div class="empty">Knižnica je prázdna.</div>`;
-      box.insertAdjacentHTML("beforeend", hiddenBox(l.name, "", hid)); bindHidden(box);
+      bindAll(box, box.querySelector(".swh"), l.name, f.filter(isEmptyDir).length);
     }).catch(e => { box.querySelector(".tiles").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; });
   }
 }
@@ -642,15 +636,32 @@ async function home() {
 /* prázdne priečinky plánu sa nezobrazujú, kým v nich nie je dokument (pozri markEmpty) */
 const KEEP_EMPTY = ["00_Na-spracovanie"];
 const isEmptyDir = i => i.folder && i.empty && !KEEP_EMPTY.includes(i.name);
-let HID_OPEN = false;  // rozbalenie platí do obnovenia stránky
-function hiddenBox(lib, path, dirs) {
-  if (!dirs.length) return "";
-  return `<details class="box hidf"${HID_OPEN ? " open" : ""}><summary><span class="fi"></span><span class="pt"><b>Skryté priečinky</b><span class="sub">${plural(dirs.length, "prázdny priečinok", "prázdne priečinky", "prázdnych priečinkov")} · keď pribudne prvý dokument, priečinok sa zobrazí sám</span></span><span class="more"></span></summary><div class="kb">${dirs.map(i => {
-    const x = info(i.name), c = x.code && x.code !== "•" ? x.code : "", ic = secIcon(i.name, x);
-    return `<a class="hdl" href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="hc">${ic || esc(c || "–")}</span><span>${esc(x.title)}${ic && c ? ` <span class="zn" title="Značka podľa registratúrneho plánu">${esc(c)}</span>` : ""}</span></a>`;
-  }).join("")}</div></details>`;
+/* voľba pri nadpise: iba vyplnené priečinky / všetky (pamätá si ju prehliadač, pre každú knižnicu zvlášť) */
+const allKey = lib => "stkdnVsetky-" + norm(lib);
+const showAll = lib => { try { return localStorage.getItem(allKey(lib)) === "1"; } catch { return false; } };
+function bindAll(root, slot, lib, n) {  // root dostane triedu .all, slot prepínač
+  root.classList.remove("all"); if (!n) return;
+  let on = showAll(lib);
+  slot.innerHTML = `<span class="sw" role="group" aria-label="Zobraziť priečinky" title="Prázdny priečinok sa po prvom dokumente zobrazí aj medzi vyplnenými."><button type="button" data-a="0">Vyplnené</button><button type="button" data-a="1">Všetky</button></span>`;
+  const set = () => { root.classList.toggle("all", on); slot.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.a === "1") === on))); };
+  slot.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { on = b.dataset.a === "1"; try { localStorage.setItem(allKey(lib), on ? "1" : "0"); } catch {} set(); }));
+  set();
 }
-const bindHidden = root => root.querySelectorAll(".hidf").forEach(d => d.addEventListener("toggle", () => { HID_OPEN = d.open; }));
+/* čísla predpisov: posledné a ďalšie voľné */
+function nextPred(r) {
+  const pn = d => { const m = /^(\d+)\/(\d{4})$/.exec(String(d.f.pred || "").trim()); return m ? [Number(m[2]), Number(m[1])] : [0, 0]; };
+  const last = [...r].sort((a, b) => pn(b)[0] - pn(a)[0] || pn(b)[1] - pn(a)[1])[0], y = last ? pn(last)[0] || YEAR : YEAR;
+  return {last, next: Math.max(0, ...r.filter(d => pn(d)[0] === y).map(d => pn(d)[1])) + 1 + "/" + y};
+}
+async function predpisyPage() {
+  crumbs([["Smernice a predpisy", null]]);
+  loading();
+  let r; try { r = S.predpisy ? await S.predpisy() : []; } catch (e) { return fail(e); }
+  const {last, next} = nextPred(r);
+  view.innerHTML = `<div class="fh"><h2>Smernice a predpisy</h2><span class="grow"></span><a class="btn ghost sm" href="${route("Archív", "A_Agenda-riadenia/AC_Interne-riadiace-akty")}">Otvoriť priečinok AC</a></div>
+  ${last ? `<p class="lead">Naposledy pridaný <b>${esc(last.f.pred)}</b> ${esc(last.name.replace(/\.[^.]+$/, ""))}. Ďalšie voľné číslo je <b>${esc(next)}</b>.</p>` : ""}
+  ${r.length ? `<div class="box key"><div class="kb cols">${r.map(d => keyLink(d, d.name.replace(/\.[^.]+$/, "").replace(/\s*[–-]\s*sken$/i, ""), d.f.pred)).join("")}</div></div>` : `<div class="state">Zatiaľ žiadne predpisy s číslom.</div>`}`;
+}
 
 async function folder(lib, path) {
   const parts = path.split("/").filter(Boolean);
@@ -670,17 +681,17 @@ async function folder(lib, path) {
   const docs = items.filter(i => !i.folder).sort((a, b) => String(b.f?.dat || b.modified).localeCompare(String(a.f?.dat || a.modified)));
   const url = await S.folderUrl(lib, path);
   const hid = docs.length || dirs.some(i => !isEmptyDir(i)) ? dirs.filter(isEmptyDir) : [];  // ak sú prázdne všetky, ukážu sa
-  const folders = dirs.filter(i => !hid.includes(i));
-  view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<label class="regchk" title="Dokument sa nasledujúci pracovný deň ráno zaeviduje v registratúrnom denníku EduPage a doplní sa Číslo v EduPage."><input type="checkbox" id="upReg"> zaevidovať v EduPage</label><button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
+  const folders = dirs;
+  view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="swh"></span><span class="grow"></span>${parts.length ? `<label class="regchk" title="Dokument sa nasledujúci pracovný deň ráno zaeviduje v registratúrnom denníku EduPage a doplní sa Číslo v EduPage."><input type="checkbox" id="upReg"> zaevidovať v EduPage</label><button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
   ${items.length ? `<table class="selt"><thead><tr>${docs.length ? `<th class="ck"><input type="checkbox" id="selAll" title="Označiť všetky dokumenty v priečinku" aria-label="Označiť všetky"></th>` : ""}${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
-  ${folders.map(i => { const x = info(i.name); return `<tr class="fold">${docs.length ? '<td class="ck"></td>' : ""}<td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
+  ${folders.map(i => { const x = info(i.name); return `<tr class="fold${hid.includes(i) ? " isempty" : ""}">${docs.length ? '<td class="ck"></td>' : ""}<td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${hid.includes(i) ? "prázdny" : i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
   ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">${ckCell(i)}
     <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}${keepBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small>${extra(f)}</td>
     <td class="num" data-l="Číslo">${numCell(f)}</td><td class="num" data-l="Značka a školský rok">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
     <td class="num" data-l="Vyradiť v r.">${esc(f.rok || "")}${hot ? ' <span class="k y">na vyradenie</span>' : ""}</td><td data-l="Originál">${esc(f.orig || "")}</td>
     <td class="ac">${actions(i)}</td></tr>`; }).join("")}
-  </tbody></table>${hiddenBox(lib, path, hid)}` : `<div class="state">Priečinok je zatiaľ prázdny.</div>`}`;
-  bindHidden(view);
+  </tbody></table>` : `<div class="state">Priečinok je zatiaľ prázdny.</div>`}`;
+  bindAll(view, view.querySelector(".fh .swh"), lib, hid.length);
   const byId = id => docs.find(d => d.id === id);
   view.querySelectorAll("[data-dl]").forEach(b => b.addEventListener("click", () => download(byId(b.dataset.dl))));
   view.querySelectorAll("[data-sign]").forEach(b => b.addEventListener("click", () => signDoc(byId(b.dataset.sign), path, b)));
@@ -1346,10 +1357,12 @@ function router() {
   if (!S) return;
   const h = location.hash.replace(/^#\/?/, "");
   window.scrollTo(0, 0);
+  view.classList.remove("all"); document.body.classList.toggle("home", !/^(k\/|hladat\/|inspekcia|predpisy$|vyradenie$|na-podpis$)/.test(h));
   if (h.startsWith("k/")) { const [lib, ...rest] = h.slice(2).split("/"); return folder(decodeURIComponent(lib), decPath(rest.join("/"))); }
   if (h.startsWith("hladat/")) return search(decodeURIComponent(h.slice(7)));
   if (S.inspections && h === "inspekcia") return inspectionsPage();
   if (S.inspections && h.startsWith("inspekcia/")) return inspectionPage(decodeURIComponent(h.slice(10)));
+  if (h === "predpisy") return predpisyPage();
   if (h === "vyradenie") return discardPage();
   if (h === "na-podpis") return pendingPage();
   return home();
@@ -1363,6 +1376,7 @@ async function enter(src) {
   try {
     const me = await S.init(); ME = (me.upn || "").toLowerCase();
     setTimeout(mustSign, 1500);
+    $("saveDoc").onclick = () => saveDialog();
     $("whoName").textContent = me.name + (me.upn ? " · " + me.upn : "");
     $("who").hidden = false; $("demoTag").hidden = !S.demo;
   } catch (e) { return fail(e); }
