@@ -37,6 +37,27 @@ function info(name) {
   return {code: "", title: name.replace(/[_-]+/g, " ")};
 }
 
+/* obrázky hlavných priečinkov (Lucide, licencia ISC – lucide.dev) */
+const ICONS = {
+  "00_Na-spracovanie": '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11"/>',
+  "00_Pravidla-archivu": '<path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1"/><path d="m5 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M7 21h10"/>',
+  "00_Tlaciva-a-vzory": '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
+  "00_Registraturny-dennik-export": '<path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>',
+  "01_Zapisnice": '<path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z"/><path d="M14.487 7.858A1 1 0 0 1 14 7V2"/><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516"/><path d="M8 18h1"/>',
+  "A": '<path d="M12 12h.01"/><path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M22 13a18.15 18.15 0 0 1-20 0"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  "C": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  "E": '<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 6v8"/>',
+  "G": '<path d="M13.744 17.736a6 6 0 1 1-7.48-7.48"/><path d="M15 6h1v4"/><path d="m6.134 14.768.866-.5 2 3.464"/><circle cx="16" cy="8" r="6"/>',
+  "L": '<path d="M10 12h4"/><path d="M10 8h4"/><path d="M14 21v-3a2 2 0 0 0-4 0v3"/><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/>',
+  "P": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+  "S": '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  "T": '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/>',
+  "V": '<path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/>',
+  "Y": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  "Z": '<path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 10h8"/><path d="M8 18h8"/><path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>'
+};
+const secIcon = (name, n) => { const p = ICONS[name] || (n.section && ICONS[n.code]); return p ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>` : ""; };
+
 /* ---------- stĺpce v SharePointe (interné názvy) a predpony archívneho čísla ---------- */
 const WORK = "_Pracovne-Word";  // skrytý priečinok s Word verziami podpísaných PDF (portál ho nezobrazuje)
 const COLS = {sig: "Podpis", signer: "Podpisal", cs: "CisloSpisu", rok: "RokVyradenia", orig: "OriginalUlozeny", osoba: "Osoba", dat: "DatumDokumentu",
@@ -611,7 +632,7 @@ async function home() {
       const hid = f.filter(isEmptyDir);
       box.querySelector(".tiles").innerHTML = f.filter(i => !isEmptyDir(i)).map(i => {
         const n = info(i.name);
-        return `<a class="tile${conf ? " conf" : ""}" href="${route(l.name, i.name)}"><span class="code">${esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
+        return `<a class="tile${conf ? " conf" : ""}" href="${route(l.name, i.name)}"><span class="code">${secIcon(i.name, n) || esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${n.section ? `<span class="zn" title="Značka podľa registratúrneho plánu">${esc(n.code)}</span> · ` : ""}${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
       }).join("") || `<div class="empty">Knižnica je prázdna.</div>`;
       box.insertAdjacentHTML("beforeend", hiddenBox(l.name, "", hid)); bindHidden(box);
     }).catch(e => { box.querySelector(".tiles").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; });
@@ -625,8 +646,8 @@ let HID_OPEN = false;  // rozbalenie platí do obnovenia stránky
 function hiddenBox(lib, path, dirs) {
   if (!dirs.length) return "";
   return `<details class="box hidf"${HID_OPEN ? " open" : ""}><summary><span class="fi"></span><span class="pt"><b>Skryté priečinky</b><span class="sub">${plural(dirs.length, "prázdny priečinok", "prázdne priečinky", "prázdnych priečinkov")} · keď pribudne prvý dokument, priečinok sa zobrazí sám</span></span><span class="more"></span></summary><div class="kb">${dirs.map(i => {
-    const x = info(i.name), c = x.code && x.code !== "•" ? x.code : "";
-    return `<a class="hdl" href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="hc">${esc(c || "–")}</span><span>${esc(x.title)}</span></a>`;
+    const x = info(i.name), c = x.code && x.code !== "•" ? x.code : "", ic = secIcon(i.name, x);
+    return `<a class="hdl" href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="hc">${ic || esc(c || "–")}</span><span>${esc(x.title)}${ic && c ? ` <span class="zn" title="Značka podľa registratúrneho plánu">${esc(c)}</span>` : ""}</span></a>`;
   }).join("")}</div></details>`;
 }
 const bindHidden = root => root.querySelectorAll(".hidf").forEach(d => d.addEventListener("toggle", () => { HID_OPEN = d.open; }));

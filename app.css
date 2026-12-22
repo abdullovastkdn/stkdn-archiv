@@ -501,3 +501,7 @@ dialog.save [hidden]{display:none!important}
 dialog.save .lab{margin-top:12px;font-size:13px;font-weight:600;color:var(--mute)}
 .fpick{display:flex;align-items:center;gap:12px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:14.5px}
 .fpick .btn{flex:none}.fpick span{min-width:0;overflow-wrap:anywhere;max-height:4.2em;overflow:auto}
+/* obrázky na dlaždiciach */
+.tile .code svg{width:29px;height:29px}
+.hdl .hc svg{width:20px;height:20px;display:block;margin:auto}
+.hdl .zn{color:var(--mute);font-size:12.5px;margin-left:4px}
