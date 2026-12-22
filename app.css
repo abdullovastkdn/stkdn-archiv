@@ -494,5 +494,10 @@ dialog.save .ti input,dialog.save .regchk input{display:inline-block;width:18px;
 .ti em{margin-left:auto;flex:none;font-style:normal;font-size:12px;color:var(--mute);white-space:nowrap}
 dialog.save .regchk{display:flex;margin-top:14px;white-space:normal}
 dialog.save .small b{color:var(--navy)}
-dialog.save .err{margin-top:12px;font-size:14px;color:#a12b2b}
+dialog.ins .err{margin-top:12px;font-size:14px;color:#a12b2b}
 dialog.save [hidden]{display:none!important}
+.dsel{display:flex;gap:8px;margin-top:4px}
+.dsel select{flex:1;min-width:0}.dsel [data-p=m]{flex:1.6}
+dialog.save .lab{margin-top:12px;font-size:13px;font-weight:600;color:var(--mute)}
+.fpick{display:flex;align-items:center;gap:12px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:14.5px}
+.fpick .btn{flex:none}.fpick span{min-width:0;overflow-wrap:anywhere;max-height:4.2em;overflow:auto}

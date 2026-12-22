@@ -800,8 +800,8 @@ async function saveTargets() {  // [{lib, path, code, title, group, years, empty
 const schoolYear = (d = new Date()) => { const y = d.getFullYear() - (d.getMonth() < 8 ? 1 : 0); return `${y}-${y + 1}`; };
 function saveDialog() {
   const d = document.createElement("dialog"); d.className = "pick ins save";
-  d.innerHTML = `<form method="dialog"><h2>Uložiť dokument</h2>
-    <label>1. Súbor <input name="f" type="file" multiple required></label>
+  d.innerHTML = `<form method="dialog" novalidate><h2>Uložiť dokument</h2>
+    <div class="lab">1. Súbor</div><input name="f" type="file" multiple hidden><div class="fpick"><button class="btn ghost sm" type="button" data-pick>Vybrať súbor</button><span data-fn>nie je vybraný žiadny súbor</span></div>
     <label>2. Kam ho uložiť <input name="q" type="search" placeholder="Hľadať priečinok, napr. zmluvy alebo GZ1" autocomplete="off"></label>
     <div class="tlist" role="radiogroup" aria-label="Priečinok"><div class="empty">Načítavam priečinky…</div></div>
     <p class="small" data-to hidden></p>
@@ -836,7 +836,9 @@ function saveDialog() {
   });
   q("[name=q]").addEventListener("input", draw);
   q("[name=q]").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
-  q("[name=f]").addEventListener("change", () => { err(); check(); });
+  const showFiles = () => { const f = [...q("[name=f]").files]; q("[data-fn]").textContent = !f.length ? "nie je vybraný žiadny súbor" : f.length === 1 ? f[0].name : `${plural(f.length, "súbor", "súbory", "súborov")}: ${f.map(x => x.name).join(", ")}`; };
+  q("[data-pick]").addEventListener("click", () => q("[name=f]").click());
+  q("[name=f]").addEventListener("change", () => { err(); showFiles(); check(); });
   q("[data-no]").addEventListener("click", () => d.close());
   d.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
   d.addEventListener("close", () => { const n = $("note"); if (n && d.contains(n)) document.body.appendChild(n); d.remove(); });
@@ -857,7 +859,7 @@ function saveDialog() {
     const go = route(t.lib, path), open = () => { if (location.hash === go) router(); else location.hash = go; };
     if (!dup.length && !bad.length) { d.close(); note(`✓ Uložené: ${nums.join(", ")}.` + (reg ? " V EduPage sa zaeviduje nasledujúci pracovný deň ráno." : "")); return open(); }
     err([nums.length ? `Uložené: ${nums.join(", ")}.` : "", dup.length ? `V priečinku už je súbor s rovnakým názvom, neprepísal sa: ${dup.join(", ")}. Premenujte ho a skúste znova.` : "", bad.length ? `Skontrolujte: ${bad.join(", ")}.` : ""].filter(Boolean).join(" "));
-    q("[name=f]").value = ""; check();
+    q("[name=f]").value = ""; showFiles(); check();
   });
   document.body.appendChild(d); d.showModal();
   saveTargets().then(r => { T = r; draw(); }).catch(e => { console.error(e); list.innerHTML = `<div class="empty">Priečinky sa nepodarilo načítať.</div>`; });
@@ -906,19 +908,50 @@ async function search(q) {
 const insLast = g => g.sent[g.sent.length - 1];
 const insSent = i => i.given.filter(g => g.sent.length);
 const insTitle = i => i.title.replace(/^\d{4}-\d{2} /, "");
+/* Natívne polia prehliadača (súbor, dátum, hlásenia o povinnom poli) sú v jazyku počítača – portál má vlastné, vždy po slovensky. */
+const MONTHS = ["január", "február", "marec", "apríl", "máj", "jún", "júl", "august", "september", "október", "november", "december"];
+function dateField(name, value = "", {month = false, req = false} = {}) {  // hodnota: RRRR-MM-DD alebo RRRR-MM
+  const [y, m, d] = value.split("-").map(Number), opt = (v, t, on) => `<option value="${v}"${on ? " selected" : ""}>${t}</option>`, two = n => String(n).padStart(2, "0");
+  const range = (n, f) => Array.from({length: n}, (_, i) => f(i)).join(""), y1 = Math.max(YEAR + (month ? 1 : 0), y || 0);
+  return `<span class="dsel" data-date="${month ? "m" : "d"}"${req ? " data-req" : ""}><input type="hidden" name="${name}" value="${esc(value)}">
+    ${month ? "" : `<select data-p="d" aria-label="Deň">${opt("", "deň", !d)}${range(31, i => opt(two(i + 1), i + 1 + ".", d === i + 1))}</select>`}
+    <select data-p="m" aria-label="Mesiac">${opt("", "mesiac", !m)}${range(12, i => opt(two(i + 1), MONTHS[i], m === i + 1))}</select>
+    <select data-p="y" aria-label="Rok">${opt("", "rok", !y)}${range(y1 - 2009, i => opt(y1 - i, y1 - i, y === y1 - i))}</select></span>`;
+}
+document.addEventListener("change", e => {
+  const b = e.target.closest?.(".dsel"); if (!b) return;
+  const v = p => b.querySelector(`[data-p=${p}]`)?.value || "";
+  b.querySelector("input").value = (b.dataset.date === "m" ? [v("y"), v("m")] : [v("y"), v("m"), v("d")]).every(Boolean) ? (b.dataset.date === "m" ? `${v("y")}-${v("m")}` : `${v("y")}-${v("m")}-${v("d")}`) : "";
+});
+function formError(root) {  // vráti text chyby alebo ""
+  const seen = el => !el.closest("[hidden]");
+  if ([...root.querySelectorAll("input[data-need]")].some(i => seen(i) && !i.value.trim())) return "Doplňte názov.";
+  for (const b of root.querySelectorAll(".dsel")) {
+    if (!seen(b)) continue;
+    const v = b.querySelector("input").value, part = [...b.querySelectorAll("select")].some(x => x.value);
+    if (!v) { if (part || b.dataset.req != null) return b.dataset.date === "m" ? "Vyberte mesiac a rok." : "Vyberte deň, mesiac a rok."; continue; }
+    if (b.dataset.date === "m") continue;
+    const [y, m, d] = v.split("-").map(Number), t = new Date(y, m - 1, d);
+    if (t.getMonth() !== m - 1) return "Taký dátum neexistuje.";
+    if (v > today()) return "Dátum nemôže byť v budúcnosti.";
+  }
+  return "";
+}
 function ask(html, onOk) {  // malé okno; onOk vráti false, ak sa má okno nechať otvorené
   const d = document.createElement("dialog"); d.className = "pick ins";
-  d.innerHTML = `<form method="dialog">${html}<div class="row"><button class="btn sm" type="submit">Uložiť</button><button class="btn ghost sm" type="button" data-no>Zrušiť</button></div></form>`;
+  d.innerHTML = `<form method="dialog" novalidate>${html}<p class="err" role="alert" hidden></p><div class="row"><button class="btn sm" type="submit">Uložiť</button><button class="btn ghost sm" type="button" data-no>Zrušiť</button></div></form>`;
   d.querySelector("[data-no]").addEventListener("click", () => d.close());
   d.querySelector("form").addEventListener("submit", async e => {
-    e.preventDefault(); const b = d.querySelector("[type=submit]"); b.disabled = true;
+    e.preventDefault(); const er = formError(d), b = d.querySelector("[type=submit]");
+    d.querySelector(".err").textContent = er; d.querySelector(".err").hidden = !er; if (er) return;
+    b.disabled = true;
     try { if (await onOk(d) !== false) d.close(); } catch (x) { console.error(x); note("Nepodarilo sa uložiť."); } finally { b.disabled = false; }
   });
   d.addEventListener("close", () => { const n = $("note"); if (n && d.contains(n)) document.body.appendChild(n); d.remove(); });  // hlásenie ostane viditeľné aj po zatvorení okna
   document.body.appendChild(d); d.showModal();
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const insNew = `<label>Názov <input name="n" maxlength="60" placeholder="napr. Školská inšpekcia" required></label><label>Mesiac kontroly <input name="m" type="month" value="${today().slice(0, 7)}" required></label>`;
+const insNew = `<label>Názov <input name="n" maxlength="60" placeholder="napr. Školská inšpekcia" data-need></label><label>Mesiac kontroly ${dateField("m", today().slice(0, 7), {month: true, req: true})}</label>`;
 const insId = d => { const n = d.querySelector("[name=n]").value.replace(/["*:<>?\/\\|#%]/g, " ").replace(/\s+/g, " ").replace(/^[\s_.~]+|[\s.]+$/g, ""), m = d.querySelector("[name=m]").value; return n && /^\d{4}-\d{2}$/.test(m) ? `${m} ${n}` : ""; };
 async function insCreate(d) {
   const id = insId(d); if (!id) { note("Doplňte názov a mesiac."); return ""; }
@@ -931,8 +964,8 @@ async function handOver() {  // vybrané dokumenty → zoznam odovzdaných inšp
   let list; try { list = await S.inspections(); } catch (e) { console.error(e); return note("Zoznam inšpekcií sa nepodarilo načítať."); }
   ask(`<p><b>Odovzdané inšpekcii: ${esc(plural(items.length, "dokument", "dokumenty", "dokumentov"))}</b></p>
     <label>Inšpekcia <select name="i">${list.map(i => `<option value="${esc(i.id)}">${esc(i.title)}</option>`).join("")}<option value="">+ nová inšpekcia</option></select></label>
-    <div data-new${list.length ? " hidden" : ""}>${list.length ? insNew.replace(/ required/g, "") : insNew}</div>
-    <label>Dátum odovzdania <input name="d" type="date" value="${today()}" max="${today()}" required></label>
+    <div data-new${list.length ? " hidden" : ""}>${insNew}</div>
+    <label>Dátum odovzdania ${dateField("d", today(), {req: true})}</label>
     <p class="small">Dokumenty sa nekopírujú. Uloží sa len odkaz a verzia, ktorá platila v tento deň.</p>`, async d => {
     const id = d.querySelector("[name=i]").value || await insCreate(d); if (!id) return false;
     note("Ukladám…");
@@ -978,7 +1011,7 @@ async function inspectionPage(id) {
   const on = (sel, fn) => view.querySelectorAll(sel).forEach(b => b.addEventListener("click", () => S.demo ? note("V ukážke sa súbory nesťahujú ani neukladajú.") : fn(b)));
   const sentName = g => g.doc.name.replace(/(\.[^.]*)?$/, ` (odovzdané ${insLast(g).date})$1`);
   on("#insUp", () => pickFiles(true, fs => uploadNew(INS.lib, INS.path + "/" + id, fs)));
-  const askDate = (title, save, req) => ask(`<p><b>${esc(title)}</b></p><label>Dátum odovzdania <input name="d" type="date" max="${today()}"${req ? ` value="${today()}" required` : ""}></label>${req ? "" : `<p class="small">Ak ešte nie je odovzdaný, nechajte dátum prázdny.</p>`}`, async d => {
+  const askDate = (title, save, req) => ask(`<p><b>${esc(title)}</b></p><label>Dátum odovzdania ${dateField("d", req ? today() : "", {req: !!req})}</label>${req ? "" : `<p class="small">Ak ešte nie je odovzdaný, nechajte dátum prázdny.</p>`}`, async d => {
     const r = await save(d.querySelector("[name=d]").value);
     if (r?.none?.length) { note(`V ten deň ešte neboli v archíve: ${r.none.join(", ")}`); return false; }
     note("✓ Uložené."); router();
