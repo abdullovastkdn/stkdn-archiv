@@ -462,3 +462,7 @@ dialog.ins input,dialog.ins select{display:block;width:100%;margin-top:4px;font:
 dialog.ins .small{margin-top:12px;font-size:13px;color:var(--mute)}
 .k.keep{background:#f9e3e4;color:#96303f}
 .inswarn{margin:14px 0 0;padding:12px 16px;border-radius:14px;background:#f9e3e4;color:#7d2a37;font-size:14px}
+/* prázdne priečinky */
+#view:not(.showempty) tr.isempty,div:not(.showempty)>.tiles>.isempty{display:none!important}
+.isempty{opacity:.6}
+.emptybtn{display:block;margin:14px auto 0}

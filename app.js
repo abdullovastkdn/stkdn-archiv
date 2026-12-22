@@ -589,12 +589,25 @@ async function home() {
     secs.appendChild(box);
     S.children(l.name, "").then(items => {
       const f = items.filter(i => i.folder).sort((a, b) => a.name.localeCompare(b.name, "sk"));
+      const nEmpty = f.filter(isEmptyDir).length;
       box.querySelector(".tiles").innerHTML = f.map(i => {
         const n = info(i.name);
-        return `<a class="tile${conf ? " conf" : ""}" href="${route(l.name, i.name)}"><span class="code">${esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
+        return `<a class="tile${conf ? " conf" : ""}${isEmptyDir(i) ? " isempty" : ""}" href="${route(l.name, i.name)}"><span class="code">${esc(n.code || "•")}</span><b>${esc(n.title)}</b><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></a>`;
       }).join("") || `<div class="empty">Knižnica je prázdna.</div>`;
+      if (nEmpty) { box.insertAdjacentHTML("beforeend", `<button class="btn ghost sm emptybtn" type="button" data-empty></button>`); bindEmpty(box, nEmpty); }
     }).catch(e => { box.querySelector(".tiles").innerHTML = `<div class="empty">${e.status === 403 ? "Bez oprávnenia." : "Nepodarilo sa načítať."}</div>`; });
   }
+}
+
+/* prázdne priečinky plánu sa nezobrazujú, kým v nich nie je dokument (veľkosť priečinka = súčet všetkých súborov v ňom) */
+const KEEP_EMPTY = ["00_Na-spracovanie"];
+const isEmptyDir = i => i.folder && i.size === 0 && !KEEP_EMPTY.includes(i.name);
+const emptyText = (n, on) => on ? "Skryť prázdne priečinky" : `Zobraziť prázdne priečinky (${n})`;
+let SHOW_EMPTY = false;  // platí do obnovenia stránky
+function bindEmpty(root, n) {
+  const b = root.querySelector("[data-empty]"); if (!b) return;
+  const set = () => { root.classList.toggle("showempty", SHOW_EMPTY); b.textContent = emptyText(n, SHOW_EMPTY); b.setAttribute("aria-expanded", SHOW_EMPTY); };
+  b.addEventListener("click", () => { SHOW_EMPTY = !root.classList.contains("showempty"); set(); }); set();
 }
 
 async function folder(lib, path) {
@@ -614,15 +627,17 @@ async function folder(lib, path) {
   const folders = items.filter(i => i.folder).sort((a, b) => a.name.localeCompare(b.name, "sk"));
   const docs = items.filter(i => !i.folder).sort((a, b) => String(b.f?.dat || b.modified).localeCompare(String(a.f?.dat || a.modified)));
   const url = await S.folderUrl(lib, path);
+  const nEmpty = docs.length || folders.some(i => !isEmptyDir(i)) ? folders.filter(isEmptyDir).length : 0;  // ak sú prázdne všetky, ukážu sa
   view.innerHTML = `<div class="fh"><h2>${esc(n.title)}</h2><div class="meta">${meta.join("")}</div><span class="grow"></span>${parts.length ? `<label class="regchk" title="Dokument sa nasledujúci pracovný deň ráno zaeviduje v registratúrnom denníku EduPage a doplní sa Číslo v EduPage."><input type="checkbox" id="upReg"> zaevidovať v EduPage</label><button class="btn sm" type="button" id="upNew">Nahrať dokument</button>` : ""}${S.demo ? "" : `<a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Otvoriť v SharePointe</a>`}</div>
   ${items.length ? `<table class="selt"><thead><tr>${docs.length ? `<th class="ck"><input type="checkbox" id="selAll" title="Označiť všetky dokumenty v priečinku" aria-label="Označiť všetky"></th>` : ""}${docs.length ? "<th>Názov</th><th>Číslo</th><th>Značka a školský rok</th><th>Dátum</th><th>Osoba</th><th>Vyradiť v r.</th><th>Originál</th><th></th>" : "<th colspan=\"8\">Priečinky</th>"}</tr></thead><tbody>
-  ${folders.map(i => { const x = info(i.name); return `<tr class="fold">${docs.length ? '<td class="ck"></td>' : ""}<td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
+  ${folders.map(i => { const x = info(i.name); return `<tr class="fold${nEmpty && isEmptyDir(i) ? " isempty" : ""}">${docs.length ? '<td class="ck"></td>' : ""}<td class="nm" colspan="7"><a href="${route(lib, (path ? path + "/" : "") + i.name)}"><span class="ic">▸</span>${esc(x.code && x.code !== "•" ? x.code + " · " + x.title : x.title)}</a><small>${i.childCount != null ? plural(i.childCount, "položka", "položky", "položiek") : ""}</small></td><td></td></tr>`; }).join("")}
   ${docs.map(i => { const f = i.f || {}, hot = f.rok && Number(f.rok) <= YEAR; return `<tr class="${hot ? "hot" : ""}">${ckCell(i)}
     <td class="nm">${openLink(i)}<span class="ic">${esc((i.name.split(".").pop() || "").slice(0, 4).toUpperCase())}</span>${esc(i.name)}</a>${sigBadge(f)}${keepBadge(f)}<small>${esc(kb(i.size))}${i.modified ? " · upravené " + esc(fmtD(i.modified)) : ""}${i.by ? " · " + esc(i.by) : ""}</small>${extra(f)}</td>
     <td class="num" data-l="Číslo">${numCell(f)}</td><td class="num" data-l="Značka a školský rok">${esc(f.cs || "")}</td><td class="num" data-l="Dátum">${esc(f.dat ? fmtD(f.dat) : "")}</td><td data-l="Osoba">${esc(f.osoba || "")}</td>
     <td class="num" data-l="Vyradiť v r.">${esc(f.rok || "")}${hot ? ' <span class="k y">na vyradenie</span>' : ""}</td><td data-l="Originál">${esc(f.orig || "")}</td>
     <td class="ac">${actions(i)}</td></tr>`; }).join("")}
-  </tbody></table>` : `<div class="state">Priečinok je zatiaľ prázdny.</div>`}`;
+  </tbody></table>${nEmpty ? `<button class="btn ghost sm emptybtn" type="button" data-empty></button>` : ""}` : `<div class="state">Priečinok je zatiaľ prázdny.</div>`}`;
+  view.classList.remove("showempty"); bindEmpty(view, nEmpty);
   const byId = id => docs.find(d => d.id === id);
   view.querySelectorAll("[data-dl]").forEach(b => b.addEventListener("click", () => download(byId(b.dataset.dl))));
   view.querySelectorAll("[data-sign]").forEach(b => b.addEventListener("click", () => signDoc(byId(b.dataset.sign), path, b)));
