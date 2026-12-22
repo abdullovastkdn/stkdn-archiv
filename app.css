@@ -163,7 +163,7 @@ td.ac{white-space:nowrap;text-align:right}
 tr.fold td.nm a{color:var(--ink)}
 tr.fold td.nm .ic{min-width:28px;background:linear-gradient(135deg,var(--blue),var(--sage));color:#5f6f86}
 tr.hot td{background:rgba(239,229,189,.4)}
-.hdl{background:rgba(239,229,189,.9);font-style:normal;border-radius:4px;padding:0 2px}
+.hl{background:rgba(239,229,189,.9);font-style:normal;border-radius:4px;padding:0 2px}
 
 /* stav, päta */
 .state{padding:48px 0;color:var(--mute);text-align:center}
